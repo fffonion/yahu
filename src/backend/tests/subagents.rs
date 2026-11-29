@@ -1335,6 +1335,64 @@
     }
 
     #[tokio::test]
+    async fn busy_indexed_lineage_fetches_details_only_for_eligible_top_children() {
+        let api_calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let detail_calls = api_calls.clone();
+        let app = Router::new()
+            .route("/api/sessions/{id}", get(move |AxumPath(id): AxumPath<String>| {
+                let detail_calls = detail_calls.clone();
+                async move {
+                    detail_calls.lock().unwrap().push(id.clone());
+                    let running = id == "long-running";
+                    let started = id.strip_prefix("complete-").and_then(|i| i.parse::<f64>().ok())
+                        .map(|i| 690_000.0 + i).unwrap_or(if running { 100.0 } else { 699_995.0 });
+                    let parent = if id == "nested" { "bridge" } else { "parent" };
+                    Json(serde_json::json!({"session": {
+                        "id": id, "source": "telegram", "is_internal_child": true,
+                        "parent_session_id": parent, "started_at": started,
+                        "ended_at": (!running).then_some(699_998.0),
+                        "end_reason": (!running).then_some("completed"), "message_count": 1
+                    }}))
+                }
+            }))
+            .route("/api/sessions/{id}/messages", get(|| async {
+                Json(serde_json::json!({"data":[{"role":"user","content":"Test task","timestamp":699_997.0}]}))
+            }));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let temp = tempfile::tempdir().unwrap();
+        let conn = rusqlite::Connection::open(temp.path().join("state.db")).unwrap();
+        conn.execute_batch(r#"CREATE TABLE sessions (
+                id TEXT PRIMARY KEY, parent_session_id TEXT, started_at REAL, ended_at REAL,
+                source TEXT, end_reason TEXT, model_config TEXT
+            );
+            CREATE INDEX idx_sessions_parent ON sessions(parent_session_id);
+            CREATE TABLE messages (session_id TEXT, timestamp REAL);
+            CREATE INDEX idx_messages_session ON messages(session_id, timestamp);
+            INSERT INTO sessions VALUES ('parent', NULL, 1, NULL, 'telegram', NULL, NULL);
+            INSERT INTO sessions VALUES ('bridge', 'parent', 699990, 699993, 'telegram', 'session_switch', NULL);
+            INSERT INTO sessions VALUES ('continuation', 'bridge', 699996, NULL, 'telegram', NULL, '{"_delegate_from":"bridge"}');
+            INSERT INTO sessions VALUES ('nested', 'bridge', 699995, 699998, 'subagent', 'completed', NULL);
+            INSERT INTO sessions VALUES ('long-running', 'parent', 100, NULL, 'telegram', NULL, '{"_delegate_from":"parent"}');
+            INSERT INTO sessions VALUES ('stale-open', 'parent', 200, NULL, 'telegram', NULL, '{"_delegate_from":"parent"}');
+            INSERT INTO messages VALUES ('long-running', 699997), ('stale-open', 201);
+            WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i < 249)
+            INSERT INTO sessions SELECT printf('complete-%03d',i), 'parent', 690000+i, 690001+i, 'telegram', 'completed', '{"_delegate_from":"parent"}' FROM n;
+            WITH RECURSIVE n(i) AS (VALUES(0) UNION ALL SELECT i+1 FROM n WHERE i < 499)
+            INSERT INTO sessions SELECT 'unrelated-'||i, 'other', 699997, 699998, 'subagent', 'completed', NULL FROM n;"#).unwrap();
+        drop(conn);
+        let state = test_app_state(format!("http://{addr}"), temp.path());
+        let projected = fetch_subagent_projection_snapshot(&state, "parent", 700_000.0, &mut HashMap::new()).await.unwrap();
+        let expected = ["long-running", "nested", "complete-249", "complete-248", "complete-247", "complete-246", "complete-245", "complete-244", "complete-243", "complete-242"];
+        assert_eq!(projected.iter().map(|row| row.session_id.as_str()).collect::<Vec<_>>(), expected);
+        assert_eq!(projected[0].status, "running");
+        let calls = api_calls.lock().unwrap();
+        assert_eq!(calls.len(), expected.len());
+        assert!(calls.iter().all(|id| expected.contains(&id.as_str())));
+    }
+
+    #[tokio::test]
     async fn child_projection_messages_use_a_limited_latest_tail() {
         async fn api_messages(Query(query): Query<HashMap<String, String>>) -> Json<Value> {
             assert_eq!(query.get("order").map(String::as_str), Some("latest"));

@@ -11,6 +11,7 @@ const SUBAGENT_PARENT_MESSAGE_SCAN_LIMIT: usize = 20_000;
 const SUBAGENT_PARENT_DISCOVERY_LIMIT: usize = 4;
 const SUBAGENT_CHILD_MESSAGE_LIMIT: usize = 200;
 const SUBAGENT_ANCESTOR_RESOLUTION_LIMIT: usize = 200;
+const SUBAGENT_INDEXED_LINEAGE_LIMIT: usize = 10_000;
 const SUBAGENT_VISIBLE_LIMIT: usize = 10;
 const API_DISCOVERED_SUBAGENT_FIELD: &str = "_yahu_api_discovered_subagent";
 const SUBAGENT_LOOKBACK_SECONDS: f64 = 48.0 * 60.0 * 60.0;
@@ -919,47 +920,40 @@ async fn fetch_subagent_projection_snapshot(
 ) -> anyhow::Result<Vec<SubagentProjection>> {
     let window_start = window_end - SUBAGENT_LOOKBACK_SECONDS;
     let parent_session_ids = load_subagent_parent_session_ids(&state.hermes_home, parent_session_id)?;
-    let discovery_parent_ids = load_subagent_parent_discovery_ids(
-        &state.hermes_home,
-        parent_session_id,
-        &parent_session_ids,
-        window_start,
-        window_end,
-    )?;
-    let local_child_ids = load_indexed_subagent_session_ids(
+    let local_child_ids = discover_indexed_subagents(
         &state.hermes_home,
         &parent_session_ids,
         window_start,
         window_end,
     )?;
-    let locally_scoped = local_child_ids.is_some();
-    let mut sessions = if let Some(ids) = local_child_ids {
-        fetch_indexed_subagent_sessions(state, ids).await?
-    } else {
-        fetch_subagent_sessions_for_parent(state, parent_session_id, window_end).await?
-    };
-    let api_child_ids = if locally_scoped {
-        HashSet::new()
-    } else {
-        match fetch_api_delegate_child_ids(state, &discovery_parent_ids, &sessions, window_start)
-            .await
-        {
-            Ok(ids) => ids,
-            Err(err) => {
-                warn!(error = %err, parent_session_id, "cannot discover delegated child ids from API transcript");
-                HashSet::new()
-            }
+    let visible = match local_child_ids {
+        Some(IndexedSubagents::Ranked(ids)) => {
+            // The index proved membership even when a visible child uses a
+            // non-visible ancestor. Do not fetch each ancestor over HTTP.
+            fetch_indexed_subagent_sessions(state, ids)
+                .await?
+                .into_iter()
+                .filter(|session| is_subagent_session(session) && subagent_in_window(session, window_start, window_end))
+                .collect()
+        }
+        discovery => {
+            let mut sessions = if let Some(IndexedSubagents::Legacy(ids)) = discovery {
+                fetch_indexed_subagent_sessions(state, ids).await?
+            } else {
+                let mut sessions = fetch_subagent_sessions_for_parent(state, parent_session_id, window_end).await?;
+                let discovery_parent_ids = load_subagent_parent_discovery_ids(
+                    &state.hermes_home, parent_session_id, &parent_session_ids, window_start, window_end,
+                )?;
+                match fetch_api_delegate_child_ids(state, &discovery_parent_ids, &sessions, window_start).await {
+                    Ok(ids) => mark_api_discovered_subagents(&mut sessions, &ids),
+                    Err(err) => warn!(error = %err, parent_session_id, "cannot discover delegated child ids from API transcript"),
+                }
+                sessions
+            };
+            resolve_missing_subagent_ancestors_for_parents(state, &mut sessions, &parent_session_ids, window_end).await?;
+            select_visible_subagent_sessions_for_parents(&parent_session_ids, &sessions, window_end)
         }
     };
-    mark_api_discovered_subagents(&mut sessions, &api_child_ids);
-    resolve_missing_subagent_ancestors_for_parents(
-        state,
-        &mut sessions,
-        &parent_session_ids,
-        window_end,
-    )
-    .await?;
-    let visible = select_visible_subagent_sessions_for_parents(&parent_session_ids, &sessions, window_end);
     let visible_ids = visible
         .iter()
         .filter_map(|session| string_field(session, "id"))
@@ -1094,14 +1088,32 @@ fn subagent_in_window(session: &Value, window_start: f64, window_end: f64) -> bo
     })
 }
 
-/// Upstream intentionally omits delegate children from session lists. Discover
-/// only ids through the existing parent index; metadata/messages stay on the API.
+enum IndexedSubagents {
+    Ranked(Vec<String>),
+    Legacy(Vec<String>),
+}
+
+#[cfg(test)]
 fn load_indexed_subagent_session_ids(
     hermes_home: &Path,
     parent_ids: &HashSet<String>,
     window_start: f64,
     window_end: f64,
 ) -> anyhow::Result<Option<Vec<String>>> {
+    Ok(discover_indexed_subagents(hermes_home, parent_ids, window_start, window_end)?
+        .map(|result| match result {
+            IndexedSubagents::Ranked(ids) | IndexedSubagents::Legacy(ids) => ids,
+        }))
+}
+
+/// Upstream intentionally omits delegate children from session lists. Discover
+/// only ids through the existing parent index; metadata/messages stay on the API.
+fn discover_indexed_subagents(
+    hermes_home: &Path,
+    parent_ids: &HashSet<String>,
+    window_start: f64,
+    window_end: f64,
+) -> anyhow::Result<Option<IndexedSubagents>> {
     let path = hermes_home.join("state.db");
     if !path.exists() || parent_ids.is_empty() {
         return Ok(None);
@@ -1123,7 +1135,44 @@ fn load_indexed_subagent_session_ids(
     roots.sort();
     let start_param = roots.len() + 1;
     let end_param = roots.len() + 2;
-    let sql = format!(
+    let ranked = sqlite_table_has_columns(&conn, "sessions", &["source", "end_reason", "model_config"])?
+        && sqlite_table_has_columns(&conn, "messages", &["session_id", "timestamp"])?
+        && conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_messages_session' AND tbl_name = 'messages')",
+            [], |row| row.get::<_, bool>(0),
+        )?;
+    let roots_sql = (1..=roots.len()).map(|index| format!("?{index}")).collect::<Vec<_>>().join(", ");
+    let sql = if ranked {
+        // Match the safe exact-id API's delegate marker, without returning
+        // model_config or message contents. Old open rows retain priority
+        // only when their indexed activity is still recent or unknown.
+        format!(
+            "WITH RECURSIVE children(id, started_at, open) AS (
+                SELECT id, started_at, ended_at IS NULL FROM sessions INDEXED BY idx_sessions_parent
+                WHERE parent_session_id IN ({roots_sql}) AND started_at <= ?{end_param}
+                    AND (started_at >= ?{start_param} OR ended_at IS NULL OR ended_at >= ?{start_param})
+                UNION
+                SELECT child.id, child.started_at, child.ended_at IS NULL
+                FROM children JOIN sessions AS child INDEXED BY idx_sessions_parent ON child.parent_session_id = children.id
+                WHERE child.started_at <= ?{end_param}
+                    AND (child.started_at >= ?{start_param} OR child.ended_at IS NULL OR child.ended_at >= ?{start_param})
+                ORDER BY 3 DESC, 2 DESC, 1 LIMIT {SUBAGENT_INDEXED_LINEAGE_LIMIT}
+            ) SELECT s.id FROM children
+            CROSS JOIN sessions AS s ON s.id = children.id
+            JOIN sessions AS parent ON parent.id = s.parent_session_id
+            WHERE s.id NOT IN ({roots_sql})
+              AND (s.started_at >= ?{start_param} OR children.open)
+              AND NOT (parent.end_reason IS 'session_switch' AND s.source IS parent.source)
+              AND (s.source IS NULL OR trim(s.source) IN ('', 'subagent') OR CASE
+                  WHEN json_valid(s.model_config) THEN json_type(s.model_config, '$._delegate_from') != 'null' END)
+            ORDER BY CASE WHEN children.open THEN COALESCE((
+                SELECT timestamp FROM messages INDEXED BY idx_messages_session
+                WHERE session_id = s.id ORDER BY timestamp DESC LIMIT 1
+            ) > ?{end_param} - {SUBAGENT_STALE_RUNNING_SECONDS}, 1) ELSE 0 END DESC,
+                s.started_at DESC, s.id
+            LIMIT {SUBAGENT_VISIBLE_LIMIT}"
+        )
+    } else { format!(
         "WITH RECURSIVE children(id) AS (
             SELECT id FROM sessions INDEXED BY idx_sessions_parent
             WHERE parent_session_id IN ({}) AND started_at <= ?{end_param}
@@ -1134,9 +1183,9 @@ fn load_indexed_subagent_session_ids(
             WHERE child.started_at <= ?{end_param}
                 AND (child.started_at >= ?{start_param} OR child.ended_at IS NULL OR child.ended_at >= ?{start_param})
         ) SELECT id FROM children LIMIT {}",
-        session_id_placeholders(&roots),
+        roots_sql,
         SUBAGENT_ANCESTOR_RESOLUTION_LIMIT + 1,
-    );
+    ) };
     let mut params = session_id_values(&roots);
     params.extend([
         rusqlite::types::Value::Real(window_start),
@@ -1151,7 +1200,7 @@ fn load_indexed_subagent_session_ids(
     if ids.len() > SUBAGENT_ANCESTOR_RESOLUTION_LIMIT {
         anyhow::bail!("indexed subagent discovery exceeded the candidate safety limit");
     }
-    Ok(Some(ids))
+    Ok(Some(if ranked { IndexedSubagents::Ranked(ids) } else { IndexedSubagents::Legacy(ids) }))
 }
 
 async fn fetch_indexed_subagent_sessions(
