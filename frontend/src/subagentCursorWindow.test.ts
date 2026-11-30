@@ -27,6 +27,15 @@ describe('cursor subagent window', () => {
     expect(latestSubagentWindowStart(rows)).toBe(30);
   });
 
+  test('old running entries do not suppress the cursor between completed windows', () => {
+    const rows = [{ ...row(10), status: 'running' as const }, row(100), row(90)];
+    const boundary = latestSubagentWindowStart(rows);
+    expect(boundary).toBe(90);
+    expect(shouldLoadHistoricalSubagentWindow(80, boundary)).toBe(true);
+    expect(shouldLoadHistoricalSubagentWindow(95, boundary)).toBe(false);
+    expect(latestSubagentWindowStart(rows.slice(0, 1))).toBeUndefined();
+  });
+
   test('does not load a second window while the cursor is covered by the latest ten', () => {
     expect(shouldLoadHistoricalSubagentWindow(undefined, 30)).toBe(false);
     expect(shouldLoadHistoricalSubagentWindow(null, 30)).toBe(false);

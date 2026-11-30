@@ -961,7 +961,7 @@
             "ended_at": window_end
         })];
 
-        let visible = select_visible_subagent_sessions_for_parents(&family_roots, &sessions, window_end);
+        let visible = select_visible_subagent_sessions_for_parents(&family_roots, &sessions, window_end, false);
 
         assert_eq!(
             visible
@@ -1268,12 +1268,12 @@
         drop(conn);
         let state = test_app_state(format!("http://{addr}"), temp.path());
         let mut cache = HashMap::new();
-        let projected = fetch_subagent_projection_snapshot(&state, "parent", 700_100.0, &mut cache).await.unwrap();
+        let projected = fetch_subagent_projection_snapshot(&state, "parent", 700_100.0, false, &mut cache).await.unwrap();
         assert_eq!(projected.len(), 1);
         assert_eq!(projected[0].session_id, "hidden-child");
         assert_eq!(projected[0].status, "running");
         missing_activity.store(true, std::sync::atomic::Ordering::Relaxed);
-        let projected = fetch_subagent_projection_snapshot(&state, "parent", 701_100.0, &mut cache).await.unwrap();
+        let projected = fetch_subagent_projection_snapshot(&state, "parent", 701_100.0, false, &mut cache).await.unwrap();
         assert_eq!(projected[0].status, "interrupted");
         assert_eq!(projected[0].ended_at, Some(700_010.0));
     }
@@ -1383,13 +1383,32 @@
             INSERT INTO sessions SELECT 'unrelated-'||i, 'other', 699997, 699998, 'subagent', 'completed', NULL FROM n;"#).unwrap();
         drop(conn);
         let state = test_app_state(format!("http://{addr}"), temp.path());
-        let projected = fetch_subagent_projection_snapshot(&state, "parent", 700_000.0, &mut HashMap::new()).await.unwrap();
+        let projected = fetch_subagent_projection_snapshot(&state, "parent", 700_000.0, false, &mut HashMap::new()).await.unwrap();
         let expected = ["long-running", "nested", "complete-249", "complete-248", "complete-247", "complete-246", "complete-245", "complete-244", "complete-243", "complete-242"];
         assert_eq!(projected.iter().map(|row| row.session_id.as_str()).collect::<Vec<_>>(), expected);
         assert_eq!(projected[0].status, "running");
-        let calls = api_calls.lock().unwrap();
-        assert_eq!(calls.len(), expected.len());
-        assert!(calls.iter().all(|id| expected.contains(&id.as_str())));
+        {
+            let calls = api_calls.lock().unwrap();
+            assert_eq!(calls.len(), expected.len());
+            assert!(calls.iter().all(|id| expected.contains(&id.as_str())));
+        }
+        for (before, first) in [(690_100.0, "complete-100"), (690_200.0, "complete-200")] {
+            let response = subagent_snapshot(
+                State(Arc::new(test_app_state(format!("http://{addr}"), temp.path()))),
+                AxumPath("parent".to_string()),
+                Query(SubagentWindowQuery { before: Some(before) }),
+            ).await;
+            let body = axum::body::to_bytes(response.into_body(), 256 * 1024).await.unwrap();
+            let payload: Value = serde_json::from_slice(&body).unwrap();
+            assert!(payload["error"].is_null(), "{}", payload["error"]);
+            let rows = payload["subagents"].as_array().unwrap();
+            assert_eq!(rows.len(), 10);
+            assert_eq!(rows[0]["session_id"], first);
+            assert!(rows.iter().all(|row| {
+                let started = row["started_at"].as_f64().unwrap();
+                (before - 48.0 * 3600.0..=before).contains(&started)
+            }));
+        }
     }
 
     #[tokio::test]

@@ -151,7 +151,7 @@ async fn subagent_snapshot(
     let mut error = None::<String>;
     let subagents = match timeout(
         SUBAGENT_POLL_TIMEOUT,
-        fetch_subagent_projection_snapshot(&state, &session_id, before, &mut cache),
+        fetch_subagent_projection_snapshot(&state, &session_id, before, true, &mut cache),
     )
     .await
     {
@@ -368,7 +368,7 @@ async fn run_subagent_feed(
         let window_end = unix_now_seconds();
         let mut error = match timeout(
             SUBAGENT_POLL_TIMEOUT,
-            fetch_subagent_projection_snapshot(&state, &session_id, window_end, &mut cache),
+            fetch_subagent_projection_snapshot(&state, &session_id, window_end, false, &mut cache),
         )
         .await
         {
@@ -916,6 +916,7 @@ async fn fetch_subagent_projection_snapshot(
     state: &AppState,
     parent_session_id: &str,
     window_end: f64,
+    historical: bool,
     cache: &mut HashMap<String, CachedSubagentProjection>,
 ) -> anyhow::Result<Vec<SubagentProjection>> {
     let window_start = window_end - SUBAGENT_LOOKBACK_SECONDS;
@@ -925,6 +926,7 @@ async fn fetch_subagent_projection_snapshot(
         &parent_session_ids,
         window_start,
         window_end,
+        historical,
     )?;
     let visible = match local_child_ids {
         Some(IndexedSubagents::Ranked(ids)) => {
@@ -933,7 +935,7 @@ async fn fetch_subagent_projection_snapshot(
             fetch_indexed_subagent_sessions(state, ids)
                 .await?
                 .into_iter()
-                .filter(|session| is_subagent_session(session) && subagent_in_window(session, window_start, window_end))
+                .filter(|session| is_subagent_session(session) && subagent_in_window(session, window_start, window_end, historical))
                 .collect()
         }
         discovery => {
@@ -950,8 +952,8 @@ async fn fetch_subagent_projection_snapshot(
                 }
                 sessions
             };
-            resolve_missing_subagent_ancestors_for_parents(state, &mut sessions, &parent_session_ids, window_end).await?;
-            select_visible_subagent_sessions_for_parents(&parent_session_ids, &sessions, window_end)
+            resolve_missing_subagent_ancestors_for_parents(state, &mut sessions, &parent_session_ids, window_end, historical).await?;
+            select_visible_subagent_sessions_for_parents(&parent_session_ids, &sessions, window_end, historical)
         }
     };
     let visible_ids = visible
@@ -1082,9 +1084,9 @@ fn subagent_candidate_order(left: &Value, right: &Value, now: f64) -> std::cmp::
         .then_with(|| left.get("id").and_then(Value::as_str).cmp(&right.get("id").and_then(Value::as_str)))
 }
 
-fn subagent_in_window(session: &Value, window_start: f64, window_end: f64) -> bool {
+fn subagent_in_window(session: &Value, window_start: f64, window_end: f64, historical: bool) -> bool {
     number_field(session, "started_at").is_some_and(|started| {
-        started <= window_end && (started >= window_start || number_field(session, "ended_at").is_none())
+        started <= window_end && (started >= window_start || (!historical && number_field(session, "ended_at").is_none()))
     })
 }
 
@@ -1100,7 +1102,7 @@ fn load_indexed_subagent_session_ids(
     window_start: f64,
     window_end: f64,
 ) -> anyhow::Result<Option<Vec<String>>> {
-    Ok(discover_indexed_subagents(hermes_home, parent_ids, window_start, window_end)?
+    Ok(discover_indexed_subagents(hermes_home, parent_ids, window_start, window_end, false)?
         .map(|result| match result {
             IndexedSubagents::Ranked(ids) | IndexedSubagents::Legacy(ids) => ids,
         }))
@@ -1113,6 +1115,7 @@ fn discover_indexed_subagents(
     parent_ids: &HashSet<String>,
     window_start: f64,
     window_end: f64,
+    historical: bool,
 ) -> anyhow::Result<Option<IndexedSubagents>> {
     let path = hermes_home.join("state.db");
     if !path.exists() || parent_ids.is_empty() {
@@ -1142,6 +1145,7 @@ fn discover_indexed_subagents(
             [], |row| row.get::<_, bool>(0),
         )?;
     let roots_sql = (1..=roots.len()).map(|index| format!("?{index}")).collect::<Vec<_>>().join(", ");
+    let open_candidate = if historical { "" } else { " OR children.open" };
     let sql = if ranked {
         // Match the safe exact-id API's delegate marker, without returning
         // model_config or message contents. Old open rows retain priority
@@ -1161,7 +1165,7 @@ fn discover_indexed_subagents(
             CROSS JOIN sessions AS s ON s.id = children.id
             JOIN sessions AS parent ON parent.id = s.parent_session_id
             WHERE s.id NOT IN ({roots_sql})
-              AND (s.started_at >= ?{start_param} OR children.open)
+              AND (s.started_at >= ?{start_param}{open_candidate})
               AND NOT (parent.end_reason IS 'session_switch' AND s.source IS parent.source)
               AND (s.source IS NULL OR trim(s.source) IN ('', 'subagent') OR CASE
                   WHEN json_valid(s.model_config) THEN json_type(s.model_config, '$._delegate_from') != 'null' END)
@@ -1355,7 +1359,7 @@ async fn resolve_missing_subagent_ancestors(
     window_end: f64,
 ) -> anyhow::Result<()> {
     let parent_session_ids = HashSet::from([parent_session_id.to_string()]);
-    resolve_missing_subagent_ancestors_for_parents(state, sessions, &parent_session_ids, window_end).await
+    resolve_missing_subagent_ancestors_for_parents(state, sessions, &parent_session_ids, window_end, false).await
 }
 
 async fn resolve_missing_subagent_ancestors_for_parents(
@@ -1363,6 +1367,7 @@ async fn resolve_missing_subagent_ancestors_for_parents(
     sessions: &mut Vec<Value>,
     parent_session_ids: &HashSet<String>,
     window_end: f64,
+    historical: bool,
 ) -> anyhow::Result<()> {
     let window_start = window_end - SUBAGENT_LOOKBACK_SECONDS;
     let mut by_id = sessions
@@ -1372,7 +1377,7 @@ async fn resolve_missing_subagent_ancestors_for_parents(
     let mut candidate_ids = sessions
         .iter()
         .filter(|session| {
-            is_subagent_session(session) && subagent_in_window(session, window_start, window_end)
+            is_subagent_session(session) && subagent_in_window(session, window_start, window_end, historical)
         })
         .filter_map(|session| string_field(session, "id"))
         .collect::<Vec<_>>();
@@ -1890,13 +1895,14 @@ fn select_visible_subagent_sessions(
     window_end: f64,
 ) -> Vec<Value> {
     let parent_session_ids = HashSet::from([parent_session_id.to_string()]);
-    select_visible_subagent_sessions_for_parents(&parent_session_ids, sessions, window_end)
+    select_visible_subagent_sessions_for_parents(&parent_session_ids, sessions, window_end, false)
 }
 
 fn select_visible_subagent_sessions_for_parents(
     parent_session_ids: &HashSet<String>,
     sessions: &[Value],
     window_end: f64,
+    historical: bool,
 ) -> Vec<Value> {
     let window_start = window_end - SUBAGENT_LOOKBACK_SECONDS;
     let session_by_id = sessions
@@ -1912,7 +1918,7 @@ fn select_visible_subagent_sessions_for_parents(
             if !is_subagent_session(session) {
                 return false;
             }
-            if !subagent_in_window(session, window_start, window_end) {
+            if !subagent_in_window(session, window_start, window_end, historical) {
                 return false;
             }
             if string_field(session, "_lineage_root_id")

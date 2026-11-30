@@ -292,11 +292,14 @@ export function latestSubagentRows(nodes: SubagentTreeNode[], limit = SUBAGENT_D
   return nodes.slice(0, Math.max(0, limit));
 }
 
-export function latestSubagentWindowStart(subagents: Pick<SubagentProgress, 'startedAt'>[], limit = SUBAGENT_DISPLAY_LIMIT): number | undefined {
+export function latestSubagentWindowStart(subagents: Pick<SubagentProgress, 'startedAt' | 'status'>[], limit = SUBAGENT_DISPLAY_LIMIT): number | undefined {
+  // Running jobs are kept in the live panel even when their start is far
+  // older than its recent rows. They do not extend its historical coverage.
   return subagents
     .slice()
-    .sort((left, right) => (right.startedAt || 0) - (left.startedAt || 0))
+    .sort((left, right) => Number(right.status === 'running') - Number(left.status === 'running') || (right.startedAt || 0) - (left.startedAt || 0))
     .slice(0, Math.max(0, limit))
+    .filter((item) => item.status !== 'running')
     .map((item) => item.startedAt)
     .filter((value): value is number => typeof value === 'number' && Number.isFinite(value))
     .reduce<number | undefined>((earliest, value) => earliest === undefined ? value : Math.min(earliest, value), undefined);
