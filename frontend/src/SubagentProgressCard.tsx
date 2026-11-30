@@ -226,7 +226,7 @@ export function SubagentProgressCard({ sessionId, beforeTime, showReasoning, sho
   const displayTree = useMemo(() => latestSubagentRows(tree), [tree]);
   const selectedNode = useMemo(() => findSubagentTreeNode(displayTree, selectedNodeId), [displayTree, selectedNodeId]);
   const visibleTree = selectedNode ? [selectedNode] : displayTree;
-  const sessionTodos = visibleSnapshot?.todos ?? [];
+  const sessionTodos = visibleSnapshot?.goal?.todos ?? visibleSnapshot?.todos ?? [];
   if (!visibleSnapshot || visibleSnapshot.sessionId !== sessionId || (!visibleSnapshot.goal && !visibleSnapshot.subagents.length && !visibleSnapshot.error && !sessionTodos.length)) return null;
 
   const goal = visibleSnapshot.goal;
@@ -267,8 +267,8 @@ export function SubagentProgressCard({ sessionId, beforeTime, showReasoning, sho
   </section>;
   if (standalone) return statusCard;
   return <div className="subagent-progress-stack">
-    {showGoal && goal && <SubagentGoalPanel goal={goal} nowSeconds={nowSeconds} />}
-    {showGoal && !goal && sessionTodos.length > 0 && <SubagentPlanPanel todos={sessionTodos} collapseToken={collapseToken} />}
+    {showGoal && goal && <SubagentGoalPanel goal={goal} nowSeconds={nowSeconds} collapseToken={collapseToken} />}
+    {showGoal && sessionTodos.length > 0 && <SubagentPlanPanel todos={sessionTodos} collapseToken={collapseToken} />}
     {statusCard}
   </div>;
 }
@@ -288,7 +288,7 @@ export function SubagentProgressStack({ sessionId, beforeTime, showReasoning, sh
   const latestWindowStart = latestSnapshot ? latestSubagentWindowStart(latestSnapshot.subagents) : undefined;
   const showCursorBar = latestReady && shouldLoadHistoricalSubagentWindow(beforeTime, latestWindowStart);
   const goal = latestSnapshot?.goal;
-  const sessionTodos = latestSnapshot?.todos ?? [];
+  const sessionTodos = goal?.todos ?? latestSnapshot?.todos ?? [];
   const latestRunning = latestSnapshot?.subagents.some((item) => item.status === 'running') || false;
   const liveGoal = goal?.status === 'active';
   useEffect(() => {
@@ -299,7 +299,7 @@ export function SubagentProgressStack({ sessionId, beforeTime, showReasoning, sh
   }, [latestRunning, liveGoal]);
   return <div className="subagent-progress-stack">
     {goal && <SubagentGoalPanel goal={goal} nowSeconds={nowSeconds} collapseToken={collapseToken} />}
-    {!goal && sessionTodos.length > 0 && <SubagentPlanPanel todos={sessionTodos} collapseToken={collapseToken} />}
+    {sessionTodos.length > 0 && <SubagentPlanPanel todos={sessionTodos} collapseToken={collapseToken} />}
     {showCursorBar && <SubagentProgressCard sessionId={sessionId} beforeTime={beforeTime} showReasoning={showReasoning} showToolCalls={showToolCalls} compact={compact} showGoal={false} standalone tone="cursor" collapseToken={collapseToken} />}
     <SubagentProgressCard sessionId={sessionId} beforeTime={undefined} showReasoning={showReasoning} showToolCalls={showToolCalls} compact={compact} showGoal={false} standalone tone="latest" collapseToken={collapseToken} onSnapshotChange={handleLatestSnapshot} />
   </div>;
@@ -318,7 +318,6 @@ export function findSubagentTreeNode(nodes: SubagentTreeNode[], sessionId: strin
 export function SubagentGoalPanel({ goal, nowSeconds, collapseToken }: { goal: PersistentGoal; nowSeconds: number; collapseToken?: number }) {
   const [goalExpanded, setGoalExpanded] = useState(false);
   useEffect(() => setGoalExpanded(false), [collapseToken, goal.createdAt, goal.text]);
-  const completedGoalTodos = goal.todos.filter((item) => item.status === 'completed').length;
   const goalElapsed = goalElapsedMinutes(goal, nowSeconds);
   const goalElapsedLabel = goalElapsed === undefined
     ? ''
@@ -331,7 +330,6 @@ export function SubagentGoalPanel({ goal, nowSeconds, collapseToken }: { goal: P
     subgoalCount ? tf(subgoalCount === 1 ? 'goals.subgoalCountOne' : 'goals.subgoalCount', subgoalCount) : '',
     goalElapsedLabel,
     tf('goals.turnProgress', goal.turnsUsed, goal.maxTurns),
-    goal.todos.length ? tf('subagents.todoProgress', completedGoalTodos, goal.todos.length) : '',
   ].filter(Boolean).join(' · ');
   return <details className="subagent-goal-panel" open={goalExpanded} data-status={goal.status}>
     <summary className="subagent-goal-summary" aria-label={t('goals.title')} onClick={(event) => { event.preventDefault(); setGoalExpanded((open) => !open); }}>
@@ -343,7 +341,6 @@ export function SubagentGoalPanel({ goal, nowSeconds, collapseToken }: { goal: P
       <ChevronRight className="subagent-goal-chevron" aria-hidden="true" />
     </summary>
     <div className="subagent-goal-body">
-      <SubagentTodoList todos={goal.todos} className="subagent-goal-todos" />
       {goal.subgoals.length > 0 && <ul className="subagent-goal-subgoals">{goal.subgoals.map((item, index) => <li className="subagent-list-item" key={index}>{item}</li>)}</ul>}
       <GoalMilestones goal={goal} />
     </div>
@@ -352,8 +349,8 @@ export function SubagentGoalPanel({ goal, nowSeconds, collapseToken }: { goal: P
 }
 
 /**
- * The session plan (todo_list state) when no persistent goal owns it. Same
- * surface as the goal panel minus goal-only rows: the todo list is the payload.
+ * The session Todo list, shown as its own sheet even when the Goal owns
+ * its data. Reuses Goal chrome without mixing their content or toggles.
  */
 export function SubagentPlanPanel({ todos, collapseToken }: { todos: SubagentTodo[]; collapseToken?: number }) {
   // Folded like the goal panel: the summary shows the plan progress and one

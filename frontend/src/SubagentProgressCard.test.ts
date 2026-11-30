@@ -55,12 +55,13 @@ describe('completed Goal panel', () => {
     expect(html).toContain('1 hr 30 min');
     expect(html).toContain('8/20 turns');
     expect(html).toContain('Preserve the verified result');
-    expect(html).toContain('Verify the final build');
+    expect(html).not.toContain('Verify the final build');
+    expect(html).not.toContain('1/1 tasks');
     expect(html).toContain('All checks passed');
     expect(render(90000)).toBe(html);
   });
 
-  test('applies the same completion green to Goal content and completed todos', () => {
+  test('keeps completion green on Goal content and on completed Todo rows', () => {
     const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
     for (const selector of [
       '.subagent-goal-panel .subagent-progress-todos li.completed',

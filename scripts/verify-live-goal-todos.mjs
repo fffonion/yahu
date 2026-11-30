@@ -57,13 +57,17 @@ try {
     for(let attempt=0;attempt<80&&!latest;attempt++) await page.waitForTimeout(500);
     assert(latest?.session_id === session, 'selected-session live snapshot missing');
     assert(JSON.stringify(normalized(latest.goal?.todos || [])) === JSON.stringify(expected), 'WebSocket Goal todos differ from source');
-    const goal=page.locator('.subagent-goal-panel');
+    const goal=page.locator('.subagent-goal-panel:not(.subagent-plan-panel)');
+    const plan=page.locator('.subagent-plan-panel');
     await goal.waitFor({state:'visible'});
-    if(!await goal.evaluate(e=>e.open)) await goal.locator('summary').click();
+    await plan.waitFor({state:'visible'});
+    assert(await plan.count() === 1 && !await plan.evaluate(e=>e.open), 'Todo sheet must be unique and folded');
+    await plan.locator('summary').click();
+    assert(!await goal.evaluate(e=>e.open) && await goal.locator('.subagent-goal-todos').count() === 0, 'Goal must remain separate');
     await page.waitForFunction(count => document.querySelectorAll('.subagent-goal-todos li').length === count, expected.length);
-    const rows=await goal.locator('.subagent-goal-todos li').evaluateAll(rows=>rows.map(row=>({content:row.querySelector('span:last-child')?.textContent,status:['pending','in_progress','completed','cancelled'].find(status=>row.classList.contains(status))})));
+    const rows=await plan.locator('.subagent-goal-todos li').evaluateAll(rows=>rows.map(row=>({content:row.querySelector('span:last-child')?.textContent,status:['pending','in_progress','completed','cancelled'].find(status=>row.classList.contains(status))})));
     assert(rows.every((row,i)=>row.content===expected[i].content&&row.status===expected[i].status), 'rendered Todo content/status differs from source');
-    const geometry=await goal.locator('.subagent-goal-todos').evaluate(list=>{
+    const geometry=await plan.locator('.subagent-goal-todos').evaluate(list=>{
       const body=list.closest('.subagent-goal-body');
       const row=list.querySelector('li');
       const bounds=row.getBoundingClientRect(), area=body.getBoundingClientRect();
@@ -72,7 +76,7 @@ try {
     assert(geometry.display!=='none'&&geometry.firstVisible&&!geometry.overflow,'Todo list is hidden or outside the viewport');
     assert(JSON.stringify(assets(await page.content()))===JSON.stringify(expectedAssets),'deployed asset mismatch');
     assert(errors===0&&writes===0,'browser error or attempted write');
-    if(out) await goal.screenshot({path:`${out}/live-goal-todos-${width}.png`});
+    if(out) await plan.screenshot({path:`${out}/live-goal-todos-${width}.png`});
     console.log(JSON.stringify({viewport:width,sourceTodos:expected.length,httpTodos:http.goal.todos.length,webSocketTodos:latest.goal.todos.length,visibleTodoRows:rows.length,contentAndStatusMatch:true,firstRowVisible:geometry.firstVisible,errors,writes}));
     await ctx.close();
   }

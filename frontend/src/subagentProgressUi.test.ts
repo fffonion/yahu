@@ -210,7 +210,7 @@ describe('subagent progress UI', () => {
     expect(styles).toContain('.subagent-goal-milestones li p{margin:0;color:color-mix(in srgb,var(--text) 92%,var(--subagent-goal-accent));');
     expect(styles).toContain('.subagent-goal-body{max-height:min(62vh,720px);');
 
-    expect(source).toContain('<SubagentTodoList todos={goal.todos} className="subagent-goal-todos" />');
+    expect(source).not.toContain('<SubagentTodoList todos={goal.todos}');
     expect(source).toContain('<SubagentTodoList todos={node.todos} />');
     expect(source).toContain("function SubagentTodoList({ todos, className = '' }");
 
@@ -350,10 +350,11 @@ describe('subagent progress UI', () => {
 
   });
 
-  test('shows the session plan when no persistent goal owns it', () => {
+  test('shows one independently folded amber plan alongside the Goal', () => {
     const cardSource = card();
-    expect(cardSource).toContain('const sessionTodos = latestSnapshot?.todos ?? [];');
-    expect(cardSource).toContain('{!goal && sessionTodos.length > 0 && <SubagentPlanPanel todos={sessionTodos} collapseToken={collapseToken} />}');
+    expect(cardSource).toContain('const sessionTodos = goal?.todos ?? latestSnapshot?.todos ?? [];');
+    expect(cardSource).toContain('{sessionTodos.length > 0 && <SubagentPlanPanel todos={sessionTodos} collapseToken={collapseToken} />}');
+    expect(css()).toContain('.subagent-goal-panel.subagent-plan-panel{--subagent-goal-accent:var(--subagent-plan-accent)}');
     expect(cardSource).toContain('!visibleSnapshot.goal && !visibleSnapshot.subagents.length && !visibleSnapshot.error && !sessionTodos.length');
     expect(cardSource).toContain('export function SubagentPlanPanel({ todos, collapseToken }');
     expect(cardSource).toContain('const [planExpanded, setPlanExpanded] = useState(false);');

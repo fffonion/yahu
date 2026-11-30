@@ -613,6 +613,11 @@ select,input,textarea,.rail-btn,.new-chat-btn,.session-item,.files-chip,.icon-bt
 .subagent-progress-stack>.subagent-goal-panel .subagent-goal-icon{width:32px;height:32px;display:grid;place-items:center;flex:0 0 32px}
 .subagent-progress-stack>.subagent-goal-panel .subagent-goal-icon svg{width:24px;height:24px}
 .subagent-progress-stack>.subagent-goal-panel{z-index:3}
+.subagent-progress-stack>.subagent-goal-panel:not(.subagent-plan-panel){z-index:4}
+.subagent-progress-stack>.subagent-goal-panel+.subagent-plan-panel{margin-top:calc(-1 * var(--radius-card) - 2px);padding-top:calc(var(--radius-card) + 2px)}
+:root{--subagent-plan-accent:#9c7317}
+:root.dark{--subagent-plan-accent:#e2b93b}
+.subagent-goal-panel.subagent-plan-panel{--subagent-goal-accent:var(--subagent-plan-accent)}
 .subagent-progress-stack>.subagent-progress-card:first-of-type{z-index:2}
 .subagent-progress-stack>.subagent-progress-card+.subagent-progress-card{margin-top:calc(-1 * var(--radius-card) - 2px);padding-top:calc(var(--radius-card) + 2px)}
 .subagent-progress-stack>.subagent-progress-card+.subagent-progress-card.expanded{padding-top:calc(var(--radius-card) + 2px)}
