@@ -607,8 +607,8 @@ select,input,textarea,.rail-btn,.new-chat-btn,.session-item,.files-chip,.icon-bt
   .subagent-progress-stack>.subagent-goal-panel .subagent-goal-summary{height:52px;min-height:52px;max-height:52px}
   .subagent-progress-stack>.subagent-goal-panel+.subagent-progress-card.expanded{padding-top:calc(var(--radius-card) + 2px)}
 }
-/* Expanded rows paint to the rounded edge without an accent-colored bottom line. */
-.subagent-progress-card.expanded{padding-left:0;padding-right:0;padding-bottom:0;border-bottom-width:0}
+/* Let rows reach the rounded edge without casting a dark band onto the next sheet. */
+.subagent-progress-card.expanded{padding-left:0;padding-right:0;padding-bottom:0;border-bottom-width:0;box-shadow:none}
 .subagent-progress-card.collapsed.completed-preview .subagent-progress-panel-toggle.subagent-progress-header{grid-template-columns:32px minmax(0,1fr) 4ch 16px;min-height:56px;height:56px;max-height:56px;padding:8px 12px}
 .subagent-progress-stack>.subagent-goal-panel .subagent-goal-summary{grid-template-columns:32px minmax(0,1fr) 16px;gap:10px;height:56px;min-height:56px;max-height:56px;padding:8px 12px}
 .subagent-progress-stack>.subagent-goal-panel .subagent-goal-icon{width:32px;height:32px;display:grid;place-items:center;flex:0 0 32px}
