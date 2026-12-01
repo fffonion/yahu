@@ -275,6 +275,7 @@ describe('subagent progress UI', () => {
     expect(styles).toContain('.subagent-progress-stack>.subagent-goal-panel .subagent-goal-summary{grid-template-columns:32px minmax(0,1fr) 16px;gap:10px;height:56px;min-height:56px;max-height:56px;padding:8px 12px}');
     expect(styles).toContain('.subagent-progress-stack>.subagent-goal-panel .subagent-goal-icon{width:32px;height:32px;display:grid;place-items:center;flex:0 0 32px}');
     const expandedEdgeRule = styles.match(/\.subagent-progress-card\.expanded\{([^}]*padding-bottom[^}]*)\}/)?.[1];
+    expect(expandedEdgeRule).toContain('padding-top:var(--subagent-overlap-padding,0px)');
     expect(expandedEdgeRule).toContain('padding-bottom:0');
     expect(expandedEdgeRule).not.toMatch(/(?:^|;)border-bottom(?:-width)?:0(?:;|$)/);
     expect(styles).toContain('.subagent-progress-card.collapsed.completed-preview .subagent-progress-panel-toggle.subagent-progress-header{grid-template-columns:32px minmax(0,1fr) 4ch 16px;min-height:56px;height:56px;max-height:56px;padding:8px 12px}');
