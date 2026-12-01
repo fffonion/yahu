@@ -590,6 +590,14 @@ select,input,textarea,.rail-btn,.new-chat-btn,.session-item,.files-chip,.icon-bt
 .subagent-progress-stack>.subagent-goal-panel .subagent-goal-summary{min-height:56px}
 @media(max-width:760px){.subagent-progress-stack>.subagent-goal-panel+.subagent-progress-card.expanded{padding-top:calc(var(--radius-card) + 12px)}}
 
+/* Reserve the header and any overlap padding without sizing to the transcript. */
+.subagent-progress-stack{--subagent-header-height:56px;--subagent-overlap:calc(var(--radius-card) + 2px)}
+@media(max-width:760px){.subagent-progress-stack{--subagent-header-height:52px}}
+.subagent-progress-stack>.subagent-progress-card.collapsed{flex-shrink:0}
+.subagent-progress-stack>.subagent-progress-card.expanded{min-height:calc(var(--subagent-header-height) + var(--subagent-overlap-padding,0px) + var(--subagent-body-floor,0px) + 1px)}
+.subagent-progress-stack>.subagent-goal-panel+.subagent-progress-card,.subagent-progress-stack>.subagent-progress-card+.subagent-progress-card{--subagent-overlap-padding:var(--subagent-overlap)}
+/* Keep one historical row visible when the running transcript needs to scroll. */
+.subagent-progress-stack>.subagent-card-cursor.expanded{--subagent-body-floor:59px}
 /* Keep status-bar headers anchored while only their bodies expand. */
 .subagent-progress-card .subagent-progress-panel-toggle.subagent-progress-header{grid-template-columns:32px minmax(0,1fr) 4ch 16px;min-height:56px;height:56px;max-height:56px;padding:8px 12px}
 .subagent-progress-card .subagent-progress-panel-toggle.subagent-progress-header .subagent-progress-mark{width:32px;height:32px;flex:0 0 32px}
