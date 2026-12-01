@@ -31,7 +31,7 @@ describe('subagent progress UI', () => {
     expect(cardSource).toContain('currentForSession ? { ...currentForSession, error: String(error) }');
 
     expect(cardSource).toContain('visibleSnapshot.subagents.length > 0 || visibleSnapshot.error');
-    expect(cardSource).toContain("projectionPending || total === 0 ? t('subagents.refreshing')");
+    expect(cardSource).toContain(" : t('subagents.refreshing')}</small>");
     expect(cardSource).toContain('!selectedNode && !projectionPending && total > 0 ?');
     expect(card()).toContain('}, [sessionId]);');
     expect(app()).toContain('subagentBeforeTimeForVisibleRange(props.chatScrollRef.current, props.messages, props.hasNewer)');
@@ -159,13 +159,13 @@ describe('subagent progress UI', () => {
     expect(source).toContain("className={completed ? 'completed' : undefined}");
     expect(source).toContain('className="subagent-progress-model"');
     expect(source).toContain('{completed && <p className="subagent-progress-detail-meta">{statusLabel(node.status)} · {elapsed}</p>}');
-    expect(source).toContain("${!expanded && preview?.status === 'completed' ? ' completed-preview' : ''}");
+    expect(source).toContain("${preview?.status === 'completed' ? ' completed-preview' : ''}");
     expect(source).toContain("<strong>{completed ? node.task : t('subagents.title')}</strong>");
     expect(source).toContain("aria-label={`${completed ? node.task : t('subagents.title')}: ${statusLabel(node.status)}`}");
-    expect(styles).toContain('.subagent-progress-card.collapsed.completed-preview .subagent-progress-heading strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;font-weight:400}');
+    expect(styles).toContain('.subagent-progress-card.completed-preview .subagent-progress-heading strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px;font-weight:400}');
     expect(styles).toContain('.subagent-progress-node>details>summary.completed{grid-template-columns:auto minmax(0,1fr);min-height:36px;');
     expect(styles).toContain('.subagent-progress-card.collapsed.completed-preview .subagent-progress-panel-toggle{grid-template-columns:auto minmax(0,1fr);min-height:40px;');
-    expect(styles).toContain('.subagent-progress-card.collapsed .subagent-status-icon.interrupted + .subagent-progress-heading strong{opacity:.8}');
+    expect(styles).toContain('.subagent-progress-card .subagent-status-icon.interrupted + .subagent-progress-heading strong{opacity:.8}');
     expect(styles).toContain('.subagent-progress-node>details[open]>summary.completed .subagent-progress-goal strong{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}');
   });
 
@@ -343,8 +343,8 @@ describe('subagent progress UI', () => {
     expect(cardSource).toContain('const [expanded, setExpanded] = useState(false);');
     expect(cardSource).toContain('const preview = previewSubagent(visibleSnapshot.subagents);');
     expect(cardSource).toContain('aria-expanded={expanded}');
-    expect(cardSource).toContain("className={`subagent-progress-card subagent-card-${tone} ${expanded ? 'expanded' : 'collapsed'}${!expanded && preview?.status === 'completed' ? ' completed-preview' : ''}`}");
-    expect(cardSource).toContain('{!expanded && preview && <SubagentProgressPreview');
+    expect(cardSource).toContain("className={`subagent-progress-card subagent-card-${tone} ${expanded ? 'expanded' : 'collapsed'}${preview?.status === 'completed' ? ' completed-preview' : ''}`}");
+    expect(cardSource).toContain('{!selectedNode && preview ? <SubagentProgressPreview');
     expect(cardSource).toContain('{expanded && <div className="subagent-progress-panel-body">');
     expect(styles).toContain('.subagent-progress-overlay{grid-row:2;grid-column:1;min-width:0;min-height:0;z-index:140;');
     expect(styles).toContain('.chat-main-panel .chat-scroll{grid-row:2;grid-column:1;');
