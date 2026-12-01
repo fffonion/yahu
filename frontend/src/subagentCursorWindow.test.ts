@@ -27,13 +27,14 @@ describe('cursor subagent window', () => {
     expect(latestSubagentWindowStart(rows)).toBe(30);
   });
 
-  test('old running entries do not suppress the cursor between completed windows', () => {
-    const rows = [{ ...row(10), status: 'running' as const }, row(100), row(90)];
+  test('hides the cursor bar up to the oldest of the displayed ten, including running rows', () => {
+    const running = (startedAt: number) => ({ ...row(startedAt), status: 'running' as const });
+    const rows = [running(5), ...Array.from({ length: 10 }, (_, i) => running(100 - i * 10)), row(105)];
     const boundary = latestSubagentWindowStart(rows);
-    expect(boundary).toBe(90);
-    expect(shouldLoadHistoricalSubagentWindow(80, boundary)).toBe(true);
-    expect(shouldLoadHistoricalSubagentWindow(95, boundary)).toBe(false);
-    expect(latestSubagentWindowStart(rows.slice(0, 1))).toBeUndefined();
+    expect(boundary).toBe(10);
+    expect(shouldLoadHistoricalSubagentWindow(9, boundary)).toBe(true);
+    expect(shouldLoadHistoricalSubagentWindow(10, boundary)).toBe(false);
+    expect(shouldLoadHistoricalSubagentWindow(80, boundary)).toBe(false);
   });
 
   test('does not load a second window while the cursor is covered by the latest ten', () => {

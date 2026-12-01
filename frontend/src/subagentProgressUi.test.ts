@@ -274,7 +274,7 @@ describe('subagent progress UI', () => {
     expect(styles).toContain('.subagent-progress-stack>.subagent-goal-panel .subagent-goal-summary{height:56px;min-height:56px;max-height:56px}');
     expect(styles).toContain('.subagent-progress-stack>.subagent-goal-panel .subagent-goal-summary{grid-template-columns:32px minmax(0,1fr) 16px;gap:10px;height:56px;min-height:56px;max-height:56px;padding:8px 12px}');
     expect(styles).toContain('.subagent-progress-stack>.subagent-goal-panel .subagent-goal-icon{width:32px;height:32px;display:grid;place-items:center;flex:0 0 32px}');
-    expect(styles).toContain('.subagent-progress-card.expanded{padding-left:0;padding-right:0}');
+    expect(styles).toContain('.subagent-progress-card.expanded{padding-left:0;padding-right:0;padding-bottom:0}');
     expect(styles).toContain('.subagent-progress-card.collapsed.completed-preview .subagent-progress-panel-toggle.subagent-progress-header{grid-template-columns:32px minmax(0,1fr) 4ch 16px;min-height:56px;height:56px;max-height:56px;padding:8px 12px}');
     expect(styles).toContain('.subagent-progress-stack>.subagent-goal-panel+.subagent-progress-card.expanded{padding-top:calc(var(--radius-card) + 2px)}');
     expect(styles).not.toContain('.subagent-goal-panel[open] .subagent-goal-preview{white-space:normal');
