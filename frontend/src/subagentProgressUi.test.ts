@@ -281,6 +281,11 @@ describe('subagent progress UI', () => {
     expect(styles).not.toContain('.subagent-goal-panel[open] .subagent-goal-meta{display:none}');
   });
 
+  test('keeps the row background tall enough to cover expanded details when the list scrolls', () => {
+    const treeRule = css().match(/\.subagent-progress-tree\{([^}]*)\}/)?.[1];
+    expect(treeRule).toContain('grid-auto-rows:max-content');
+  });
+
   test('fills the chat panel edge to edge with rounded outer card corners on desktop and mobile', () => {
     const styles = css();
     const cardRule = styles.match(/\.subagent-progress-card\{([^}]*)\}/)?.[1] || '';
