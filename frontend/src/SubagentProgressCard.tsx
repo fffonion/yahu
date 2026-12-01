@@ -251,12 +251,12 @@ export function SubagentProgressCard({ sessionId, beforeTime, showReasoning, sho
         return next;
       });
     }}>
-      {!selectedNode && preview ? <SubagentProgressPreview node={preview} runningCount={runningCount} nowSeconds={nowSeconds} /> : <>
+      {preview ? <SubagentProgressPreview node={preview} runningCount={runningCount} nowSeconds={nowSeconds} /> : <>
         <span className="subagent-progress-mark"><Bot aria-hidden="true" /></span>
-        <span className="subagent-progress-heading"><strong>{selectedNode?.task || t('subagents.title')}</strong><small>{selectedNode ? `${statusLabel(selectedNode.status)} · ${formatSubagentElapsed(subagentElapsedSeconds(selectedNode, nowSeconds))}` : t('subagents.refreshing')}</small></span>
+        <span className="subagent-progress-heading"><strong>{t('subagents.title')}</strong><small>{t('subagents.refreshing')}</small></span>
       </>}
-      <span className="subagent-progress-count" aria-hidden={Boolean(selectedNode || projectionPending || total === 0)}>{!selectedNode && !projectionPending && total > 0 ? `${finished}/${total}` : ''}</span>
-      <ChevronRight className={`subagent-progress-panel-chevron${!selectedNode && preview?.status === 'completed' ? ' is-hidden' : ''}`} aria-hidden="true" />
+      <span className="subagent-progress-count" aria-hidden={projectionPending || total === 0}>{!projectionPending && total > 0 ? `${finished}/${total}` : ''}</span>
+      <ChevronRight className={`subagent-progress-panel-chevron${preview?.status === 'completed' ? ' is-hidden' : ''}`} aria-hidden="true" />
     </button>
     {expanded && <div className="subagent-progress-panel-body">
       <div className="subagent-progress-track" aria-hidden="true"><span style={{ width: `${completion}%` }} /></div>

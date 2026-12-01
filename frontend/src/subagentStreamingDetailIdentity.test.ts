@@ -21,13 +21,15 @@ describe('streaming subagent detail identity', () => {
     expect(card).toContain('if (!next) {\n          setOpenNodeIds(new Set());\n          setDetailCache({});\n        }');
   });
 
-  test('keeps the floating panel title pinned to the selected node and hides sibling entries', () => {
+  test('keeps the same card header while the selected node replaces sibling entries in the body', () => {
     const card = readFileSync(new URL('./SubagentProgressCard.tsx', import.meta.url), 'utf8');
     expect(card).toContain('const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null);');
     expect(card).toContain('const displayTree = useMemo(() => latestSubagentRows(tree), [tree]);');
     expect(card).toContain('const visibleTree = selectedNode ? [selectedNode] : displayTree;');
-    expect(card).toContain("{selectedNode?.task || t('subagents.title')}");
-    expect(card).toContain('setSelectedNodeId(null);');
+    const header = card.match(/aria-expanded=\{expanded\}[\s\S]*?\}\}>([\s\S]*?)<\/button>/)?.[1];
+    expect(header).toContain('<SubagentProgressPreview');
+    expect(header).not.toContain('selectedNode');
+    expect(card).toContain('if (selectedNodeId) {\n        setSelectedNodeId(null);');
   });
 
   test('only running detail expansion starts bottom-following and completed details do not auto-scroll', () => {
