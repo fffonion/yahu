@@ -19,7 +19,7 @@ import { latestSessionPreviewFromMessages, sessionPreviewForDisplay } from './se
 import { highlightSourceText } from './syntaxHighlight';
 import { buildHashRoute, getCurrentHashRoute, pushHashRoute, type HashRoute } from './hashRoute';
 import { formatHexDump } from './hexViewer';
-import { areaPath, chartPoint, chartTooltipAlignment, chartTooltipLabel, chartTooltipPlacement, chartYAxisTicks, emptyTotals, finalizeTotals, fmtCompactAxisTick, fmtMoney, fmtPercent, fmtTokens, formatMetricValue, linePath, metricLabels, metricValue, modelDailyMetricValues, modelHourlyMetricValues, modelPeriodTotals, periodSlice, periodSources, stackedAreaPath, usageModelLabel, type UsageDay, type UsageHour, type UsageInsights, type UsageMetric, type UsageModel, type UsageSource, type UsageTotals } from './insights';
+import { areaPath, chartPoint, chartTooltipAlignment, chartTooltipLabel, chartTooltipPlacement, chartYAxisTicks, emptyTotals, finalizeTotals, fmtCompactAxisTick, fmtMoney, fmtPercent, fmtTokens, formatMetricValue, linePath, metricLabels, metricValue, modelChartBuckets, modelDailyMetricValues, modelHourlyMetricValues, modelPeriodTotals, periodSlice, periodSources, stackedAreaPath, usageModelLabel, type UsageDay, type UsageHour, type UsageInsights, type UsageMetric, type UsageModel, type UsageSource, type UsageTotals } from './insights';
 import { mergeTurnMetrics, normalizeChatMessage, readTurnMetrics } from './chatMessage';
 import { normalizeMessageParts } from './messageReasoning';
 import { isEmptyDelegateToolCallMessage, visibleChatMessages } from './messageVisibility';
@@ -3548,23 +3548,21 @@ function InsightsMain(props: { insights: UsageInsights | null; loading: boolean;
     .map((model) => ({ ...model, periodTotals: finalizeTotals(modelPeriodTotals(model, props.period)) }))
     .filter((model) => model.periodTotals.total_tokens > 0)
     .sort((a, b) => b.periodTotals.total_tokens - a.periodTotals.total_tokens), [props.insights, props.period]);
-  const models = useMemo(() => allModels.slice(0, 10), [allModels]);
-  const filteredModels = useMemo(() => {
-    const query = modelQuery.trim().toLocaleLowerCase();
-    return allModels.filter((model) => {
-      const label = usageModelLabel(model);
-      return !query || label.toLocaleLowerCase().includes(query);
-    });
-  }, [allModels, modelQuery]);
-  const topModel = models[0];
-  const activeDays = periodSlice(props.insights?.daily || [], props.period);
-  const activeHours = props.insights?.hourly || [];
+  const query = modelQuery.trim().toLocaleLowerCase();
+  const filteredModels = useMemo(() => query
+    ? allModels.filter((model) => usageModelLabel(model).toLocaleLowerCase().includes(query))
+    : allModels, [allModels, query]);
+  const visibleModels = filteredModels.slice(0, 10);
+  const topModel = allModels[0];
+  const chartBuckets = useMemo(() => {
+    const buckets = props.period === 1 ? props.insights?.hourly || [] : periodSlice(props.insights?.daily || [], props.period);
+    return query ? modelChartBuckets<UsageDay | UsageHour>(buckets, filteredModels) : buckets;
+  }, [props.insights, props.period, query, filteredModels]);
   const activeSources = periodSources(props.insights?.periods || [], props.insights?.sources || [], props.period);
   const periodLabel = `${props.period}d`;
   const coverageLabel = props.insights?.coverage_started_at && !props.insights.coverage_complete
     ? tf('insights.trackingSince', formatInsightCoverageStart(props.insights.coverage_started_at))
     : '';
-  const isSingleDay = props.period === 1;
   const showSkeleton = props.loading;
   const fmtCost = (value: number | undefined) => fmtMoney(value);
   const costMetricLabel = usageMetricLabel('cost_usd');
@@ -3593,10 +3591,10 @@ function InsightsMain(props: { insights: UsageInsights | null; loading: boolean;
       </div>
       <section className="insights-chart-card">
         <div className="insights-card-head"><div><h2>{tf('insights.byModel', usageMetricLabel(props.metric))}</h2><p>{tf('insights.recentTrend', periodLabel)}{coverageLabel ? ` · ${coverageLabel}` : ''}</p></div>{canStackMetric && <button type="button" className="chart-stack-toggle icon-btn" aria-label={chartStacked ? t('insights.showUnstackedChart') : t('insights.showStackedChart')} title={chartStacked ? t('insights.showUnstackedChart') : t('insights.showStackedChart')} aria-pressed={chartStacked} onClick={() => setChartStacked((value) => !value)}>{chartStacked ? <LineChart /> : <Layers />}</button>}</div>
-        {showSkeleton ? <UsageChartSkeleton /> : <><UsageAreaChart buckets={isSingleDay ? activeHours : activeDays} models={models} metric={props.metric} stacked={canStackMetric && chartStacked} /><UsageShareBar models={models} metric={props.metric} /></>}
+        {showSkeleton ? <UsageChartSkeleton /> : query && !visibleModels.length ? <p className="insights-empty">{t('insights.noMatchingModels')}</p> : <><UsageAreaChart buckets={chartBuckets} models={visibleModels} metric={props.metric} stacked={canStackMetric && chartStacked} /><UsageShareBar models={visibleModels} metric={props.metric} /></>}
       </section>
       <div className="insights-grid">
-        <section className="insights-panel"><div className="insights-panel-head"><h2>{t('insights.models')}</h2><div className="model-list-filters"><input type="search" list="insights-model-filter-options" className="model-filter-input" aria-label={t('insights.filterModels')} placeholder={t('insights.filterModels')} value={modelQuery} onChange={(event) => setModelQuery(event.target.value)} disabled={showSkeleton || !allModels.length} /><datalist id="insights-model-filter-options">{allModels.map((model) => { const label = usageModelLabel(model); return <option key={label} value={label} />; })}</datalist></div></div>{showSkeleton ? <ModelUsageSkeletonList /> : allModels.length ? filteredModels.length ? filteredModels.slice(0, 10).map((model, index) => <ModelUsageRow key={`${model.model}:${model.provider || 'unknown'}`} model={model} rank={index + 1} />) : <p className="insights-empty">{t('insights.noMatchingModels')}</p> : <p className="insights-empty">{t('insights.noWindowUsage')}</p>}</section>
+        <section className="insights-panel"><div className="insights-panel-head"><h2>{t('insights.models')}</h2><div className="model-list-filters"><input type="search" list="insights-model-filter-options" className="model-filter-input" aria-label={t('insights.filterModels')} placeholder={t('insights.filterModels')} value={modelQuery} onChange={(event) => setModelQuery(event.target.value)} disabled={showSkeleton || !allModels.length} /><datalist id="insights-model-filter-options">{allModels.map((model) => { const label = usageModelLabel(model); return <option key={label} value={label} />; })}</datalist></div></div>{showSkeleton ? <ModelUsageSkeletonList /> : allModels.length ? visibleModels.length ? visibleModels.map((model, index) => <ModelUsageRow key={`${model.model}:${model.provider || 'unknown'}`} model={model} rank={index + 1} />) : <p className="insights-empty">{t('insights.noMatchingModels')}</p> : <p className="insights-empty">{t('insights.noWindowUsage')}</p>}</section>
         <section className="insights-panel"><h2>{t('insights.otherSignals')}</h2>{showSkeleton ? <SignalSkeletonList /> : <><SignalRow name={t('insights.reasoning')} value={fmtTokens(totals.reasoning)} /><SignalRow name={t('insights.tools')} value={`${totals.tool_calls || 0}`} /><SignalRow name={t('insights.avgSession')} value={fmtTokens(totals.avg_tokens_per_session)} /><SourceSignalList sources={activeSources.slice(0, 6)} /></>}</section>
       </div>
     </section>

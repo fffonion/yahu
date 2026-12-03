@@ -138,6 +138,20 @@ export function modelHourlyMetricValues(model: UsageModel, hours: UsageHour[], m
   });
 }
 
+export function modelChartBuckets<T extends UsageDay | UsageHour>(buckets: T[], models: UsageModel[]): T[] {
+  const hourly = Boolean(buckets[0] && 'hour' in buckets[0]);
+  const bucketKey = (bucket: UsageDay | UsageHour) => 'hour' in bucket ? bucket.hour : bucket.date;
+  const totalsByBucket = new Map(buckets.map((bucket) => [bucketKey(bucket), emptyTotals()]));
+  for (const model of models) {
+    for (const bucket of (hourly ? model.hourly : model.daily) || []) {
+      const key = bucketKey(bucket);
+      const totals = totalsByBucket.get(key);
+      if (totals) totalsByBucket.set(key, addTotals(totals, bucket.totals));
+    }
+  }
+  return buckets.map((bucket) => ({ ...bucket, totals: finalizeTotals(totalsByBucket.get(bucketKey(bucket)) ?? emptyTotals()) }));
+}
+
 export function periodSources(periods: UsagePeriod[], sources: UsageSource[], period: number): UsageSource[] {
   return periods.find((item) => item.days === period)?.sources || sources;
 }

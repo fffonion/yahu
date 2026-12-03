@@ -62,26 +62,27 @@ describe('insights chart UI', () => {
   test('model list shows ten provider-labeled rows while charts keep their own series cap', () => {
     const app = appSource();
     const css = cssSource();
-    expect(app).toContain('const models = useMemo(() => allModels.slice(0, 10), [allModels]);');
-    expect(app).toContain('filteredModels.slice(0, 10).map((model, index) => <ModelUsageRow');
+    expect(app).toContain('const visibleModels = filteredModels.slice(0, 10);');
+    expect(app).toContain('visibleModels.map((model, index) => <ModelUsageRow');
     expect(app).toContain('<small className="model-provider">{model.provider || \'unknown\'}</small>{model.model}');
     expect(app).toContain('const series = models.slice(0, 4)');
     expect(css).toContain('.model-name{display:grid;');
     expect(css).toContain('.model-provider{display:block;');
   });
 
-  test('model list filters stay local to the bottom panel while charts keep the full model set', () => {
+  test('model search scopes the table, chart legend and aggregate chart buckets', () => {
     const app = appSource();
     const css = cssSource();
     expect(app).toContain("const [modelQuery, setModelQuery] = useState('');");
-    expect(app).toContain('label.toLocaleLowerCase().includes(query)');
+    expect(app).toContain('usageModelLabel(model).toLocaleLowerCase().includes(query)');
     expect(app).toContain('className="model-filter-input"');
     expect(app).toContain('list="insights-model-filter-options"');
     expect(app).toContain('id="insights-model-filter-options"');
     expect(app).toContain('allModels.map((model)');
-    expect(app).toContain('filteredModels.slice(0, 10).map((model, index)');
-    expect(app).toContain('<UsageAreaChart buckets={isSingleDay ? activeHours : activeDays} models={models} metric={props.metric} stacked={canStackMetric && chartStacked} />');
-    expect(app).toContain('<UsageShareBar models={models} metric={props.metric} />');
+    expect(app).toContain('visibleModels.map((model, index)');
+    expect(app).toContain('modelChartBuckets<UsageDay | UsageHour>(buckets, filteredModels)');
+    expect(app).toContain('<UsageAreaChart buckets={chartBuckets} models={visibleModels} metric={props.metric} stacked={canStackMetric && chartStacked} />');
+    expect(app).toContain('<UsageShareBar models={visibleModels} metric={props.metric} />');
     expect(css).toContain('.insights-panel-head{display:flex;align-items:center;justify-content:space-between;gap:10px;min-width:0}');
     expect(css).toContain('.model-list-filters{display:flex;align-items:center;justify-content:flex-end;gap:6px;min-width:0}');
   });
@@ -117,7 +118,7 @@ describe('insights chart UI', () => {
   test('keeps the existing model legend for the cache hit rate chart using cache-read volume', () => {
     const app = appSource();
     expect(i18nSource()).toContain("'insights.metric.cache_hit_rate': { en: 'Cache hit rate', 'zh-CN': '缓存命中率'");
-    expect(app).toContain('stacked={canStackMetric && chartStacked} /><UsageShareBar models={models} metric={props.metric} />');
+    expect(app).toContain('stacked={canStackMetric && chartStacked} /><UsageShareBar models={visibleModels} metric={props.metric} />');
     expect(app).toContain("const shareMetric = metric === 'cache_hit_rate' ? 'cache_read' : metric;");
     expect(app).toContain('model.periodTotals[shareMetric]');
   });
@@ -161,7 +162,7 @@ describe('insights chart UI', () => {
     expect(app).toContain('{chartStacked ? <LineChart /> : <Layers />}');
 
     expect(app).toContain('aria-pressed={chartStacked}');
-    expect(app).toContain('<UsageAreaChart buckets={isSingleDay ? activeHours : activeDays} models={models} metric={props.metric} stacked={canStackMetric && chartStacked} />');
+    expect(app).toContain('<UsageAreaChart buckets={chartBuckets} models={visibleModels} metric={props.metric} stacked={canStackMetric && chartStacked} />');
     expect(app).toContain('className={`usage-chart ${stacked ? \'stacked\' : \'unstacked\'}`}');
     expect(app).toContain('isHourlyBucket(buckets[0]) ? modelHourlyMetricValues(model, buckets as UsageHour[], metric) : modelDailyMetricValues(model, buckets as UsageDay[], metric)');
     expect(app).toContain('className="usage-stack-area"');
@@ -186,14 +187,13 @@ describe('insights chart UI', () => {
   test('renders one-day usage as an hourly chart with stack and fill, and embeds the share bar under the chart', () => {
     const app = appSource();
     const css = cssSource();
-    expect(app).toContain('const isSingleDay = props.period === 1');
-    expect(app).toContain('const activeHours = props.insights?.hourly || []');
+    expect(app).toContain('props.period === 1 ? props.insights?.hourly || []');
     expect(app).toContain('<button type="button" className="chart-stack-toggle icon-btn"');
 
     expect(app).toContain('function UsageShareBar');
 
-    expect(app).toContain('<UsageAreaChart buckets={isSingleDay ? activeHours : activeDays} models={models} metric={props.metric} stacked={canStackMetric && chartStacked} />');
-    expect(app).toContain('<UsageShareBar models={models} metric={props.metric} />');
+    expect(app).toContain('<UsageAreaChart buckets={chartBuckets} models={visibleModels} metric={props.metric} stacked={canStackMetric && chartStacked} />');
+    expect(app).toContain('<UsageShareBar models={visibleModels} metric={props.metric} />');
     expect(app).toContain('className="usage-share-map"');
     expect(app).toContain('className="usage-share-bar"');
     expect(app).toContain('className="usage-share-segment"');

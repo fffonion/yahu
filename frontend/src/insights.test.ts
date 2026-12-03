@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { areaPath, chartPoint, chartTooltipAlignment, chartTooltipLabel, chartTooltipPlacement, chartYAxisTicks, emptyTotals, finalizeTotals, fmtCompactAxisTick, fmtMoney, fmtPercent, fmtTokens, formatMetricValue, linePath, metricLabels, modelDailyMetricValues, modelHourlyMetricValues, modelPeriodTotals, periodSources, stackedAreaPath, type UsageModel } from './insights';
+import { areaPath, chartPoint, chartTooltipAlignment, chartTooltipLabel, chartTooltipPlacement, chartYAxisTicks, emptyTotals, finalizeTotals, fmtCompactAxisTick, fmtMoney, fmtPercent, fmtTokens, formatMetricValue, linePath, metricLabels, modelChartBuckets, modelDailyMetricValues, modelHourlyMetricValues, modelPeriodTotals, periodSources, stackedAreaPath, type UsageModel } from './insights';
 
 describe('insights helpers', () => {
   test('reads the reported cache hit ratio and displays it as a percentage', () => {
@@ -70,6 +70,25 @@ describe('insights helpers', () => {
       hourly: [{ hour: '2026-06-09T11:00:00Z', label: '11:00', totals: { ...emptyTotals(), total_tokens: 25 } }],
     };
     expect(modelHourlyMetricValues(model, hours, 'total_tokens')).toEqual([0, 25]);
+  });
+
+  test('filtered chart totals use only matched model buckets and weight cache rates by tokens', () => {
+    const first = { ...emptyTotals(), input: 100, cache_read: 100, total_tokens: 200, cost_usd: 0.25 };
+    const second = { ...emptyTotals(), input: 100, cache_read: 700, total_tokens: 800, cost_usd: 0.5 };
+    const unfiltered = { ...emptyTotals(), total_tokens: 9_999, cache_hit_rate: 0.9, cost_usd: 12 };
+    const day = { date: '2026-06-09', label: '06/09', totals: unfiltered };
+    const hour = { hour: '2026-06-09T10:00:00Z', label: '10:00', totals: unfiltered };
+    const models: UsageModel[] = [
+      { model: 'one', totals: first, daily: [{ ...day, totals: first }] },
+      { model: 'two', totals: second, daily: [{ ...day, totals: second }], hourly: [{ ...hour, totals: second }] },
+    ];
+    const [daily] = modelChartBuckets([day], models);
+    expect(daily).toMatchObject({ date: day.date, label: '06/09', totals: { total_tokens: 1000, cache_hit_rate: 0.8, cost_usd: 0.75 } });
+    const [hourly, missing] = modelChartBuckets([hour, { ...hour, hour: '2026-06-09T11:00:00Z', label: '11:00' }], models);
+    expect(hourly).toMatchObject({ hour: hour.hour, label: '10:00', totals: { total_tokens: 800, cache_hit_rate: 0.875, cost_usd: 0.5 } });
+    expect(missing.totals).toEqual(emptyTotals());
+    expect(modelChartBuckets([hour], [])[0].totals).toEqual(emptyTotals());
+    expect(day.totals).toEqual(unfiltered);
   });
 
   test('period source signals prefer the selected period instead of global sources', () => {
