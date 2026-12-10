@@ -470,6 +470,7 @@ const translations: Record<string, Record<string, string>> = {
   'usage.model': { en: 'Model', 'zh-CN': '模型', 'zh-TW': '模型', ja: 'モデル' },
   'usage.calls': { en: 'Calls', 'zh-CN': '调用次数', 'zh-TW': '呼叫次數', ja: '呼び出し回数' },
   'usage.credit': { en: 'Credit', 'zh-CN': 'Credit', 'zh-TW': 'Credit', ja: 'Credit' },
+  'usage.workbuddyAvailable': { en: 'Available {0} Credit', 'zh-CN': '可用 {0} 积分', 'zh-TW': '可用 {0} 積分', ja: '利用可能 {0} クレジット' },
   'usage.remainingCredit': { en: 'Remaining {0}', 'zh-CN': '剩余 {0}', 'zh-TW': '剩餘 {0}', ja: '残り {0}' },
   'usage.creditUsed': { en: 'Used {0} / {1}', 'zh-CN': '已用 {0} / {1}', 'zh-TW': '已用 {0} / {1}', ja: '使用 {0} / {1}' },
   'usage.grantCredit': { en: 'Bonus credit {0}', 'zh-CN': '赠送积分 {0}', 'zh-TW': '贈送積分 {0}', ja: '付与クレジット {0}' },

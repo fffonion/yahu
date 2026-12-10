@@ -495,6 +495,17 @@ describe('provider usage view', () => {
     expect(app()).toContain("getComputedStyle(scrollContent).touchAction === 'none'");
   });
 
+  test('WorkBuddy displays available credits and the Shanghai-day Credits line without a cumulative used total', () => {
+    const source = app();
+    expect(source).toContain('section?.available_credits');
+    expect(source).toContain("tf('usage.workbuddyAvailable', workbuddyNumber.format(workbuddyAvailable))");
+    expect(source).toContain("section?.windows.find((window) => window.window === '今日积分用量')");
+    expect(source).toContain("section.provider === 'workbuddy' ? workbuddyRemainingCredits(win.used) : integerPercentText(win.used)");
+    expect(providerUsageModule.workbuddyRemainingCredits('21.75 / 100')).toBe('78.25');
+    expect(providerUsageModule.workbuddyRemainingCredits('100 / 100')).toBe('0');
+    expect(providerUsageModule.workbuddyRemainingCredits(null)).toBe('—');
+  });
+
   test('WorkBuddy credit packs group per account and drive the progress bar', () => {
     const source = app();
     expect(source).toContain("if (provider === 'workbuddy') {");

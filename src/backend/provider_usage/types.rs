@@ -36,6 +36,8 @@ struct ProviderUsageSection {
     description: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     today_cost_display: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    available_credits: Option<f64>,
     #[serde(default)]
     captured_at: f64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -72,6 +74,7 @@ struct ProviderUsageCache {
     payload: Arc<RwLock<Option<ProviderUsagePayload>>>,
     stepfun_auth: Arc<Mutex<Option<StepFunAuthState>>>,
     vyceai_refresh: Arc<Mutex<()>>,
+    workbuddy_refresh: Arc<Mutex<()>>,
     zed_daily_refresh: Arc<Mutex<()>>,
     antigravity_daily_refresh: Arc<Mutex<()>>,
     sensenova_daily_refresh: Arc<Mutex<()>>,

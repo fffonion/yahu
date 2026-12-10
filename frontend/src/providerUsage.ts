@@ -34,6 +34,7 @@ export type ProviderUsageSection = {
   title: string;
   description: string;
   today_cost_display?: string;
+  available_credits?: number;
   captured_at?: number;
   credits?: ProviderUsageCredit[];
   pools?: SenseNovaPool[];
@@ -75,6 +76,13 @@ export function providerUsagePercent(value: string | null | undefined): number |
   const used = Number(ratio[1].replace(/,/g, ''));
   const limit = Number(ratio[2].replace(/,/g, ''));
   return Number.isFinite(used) && Number.isFinite(limit) && limit > 0 ? Math.max(0, Math.min(100, used / limit * 100)) : null;
+}
+
+export const workbuddyNumber = new Intl.NumberFormat('en-US', { useGrouping: false, maximumFractionDigits: 2 });
+
+export function workbuddyRemainingCredits(value: string | null | undefined): string {
+  const parts = value?.match(/^(\d+(?:\.\d+)?) \/ (\d+(?:\.\d+)?)$/);
+  return parts ? workbuddyNumber.format(Math.max(0, Number(parts[2]) - Number(parts[1]))) : '—';
 }
 
 export function orderWorkbuddyQuotaWindows(provider: string, windows: ProviderUsageWindow[]): ProviderUsageWindow[] {

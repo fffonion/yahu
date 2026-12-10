@@ -207,6 +207,11 @@ fn provider_capture_quota_daily(
 }
 
 fn provider_daily_cached_section_is_current(section: &ProviderUsageSection, now: i64) -> bool {
+    if section.provider == "workbuddy" {
+        let captured = section.captured_at as i64;
+        return captured > 0 && captured <= now && provider_daily_day_start(captured) == provider_daily_day_start(now)
+            && (section.available_credits.is_some() || !section.errors.is_empty());
+    }
     if !matches!(section.provider.as_str(), "zed-pro" | "sensenova" | "codex" | "grok" | "opencode" | ANTIGRAVITY_PROVIDER) {
         return true;
     }

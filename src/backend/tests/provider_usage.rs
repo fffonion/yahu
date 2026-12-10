@@ -404,7 +404,10 @@ mod provider_usage_tests {
         assert!(section.description.contains("余额 **$22.34**"));
         assert!(section.description.contains("今日调用次数 3"));
         assert_eq!(section.windows[0].used.as_deref(), Some("210 / 21 / $4.62"));
-        let serialized = serde_json::to_string(&section).unwrap();
+        let mut payload = serde_json::to_value(&section).unwrap();
+        // The live clock can contain the same digits as the sensitive fixture marker.
+        payload.as_object_mut().unwrap().remove("captured_at");
+        let serialized = payload.to_string();
         assert!(!serialized.contains("[REDACTED]"));
         assert!(!serialized.contains("999"));
         assert!(serialized.contains("今日用量（差值）"));
@@ -1366,6 +1369,7 @@ mod provider_usage_tests {
                 title: "OpenRouter API 用量".into(),
                 description: "余额 **$9.00**".into(),
                 today_cost_display: None,
+                available_credits: None,
                 captured_at: 1_700_000_000.0,
                 credits: Vec::new(),
                 pools: Vec::new(),

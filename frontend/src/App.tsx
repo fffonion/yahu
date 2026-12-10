@@ -34,7 +34,7 @@ import { nextImageAfterRemoval, nextImageForPreload } from './imageBrowserNaviga
 import { isMarkdownPath, markdownText, chatMediaImagesFromMarkdown, chatMediaHtmlsFromMarkdown, type ChatMarkdownImage, type ChatMarkdownHtml } from './markdown';
 
 import { initLang, setLang as setI18nLang, getLang, t, tf, type Lang } from './i18n';
-import { opencodeVisibleQuotaWindows, orderWorkbuddyQuotaWindows, providerUsesMultiAccountLayout, minimaxDailyTokens, minimaxUsageRows, formatProviderCredits, orderProviderUsageAccountGroups, orderNewApiUsageRows, providerUsageAccountHasActiveQuotaWall, providerUsagePercent, providerVyceCalls, providerCodexMobileResetSubtitle, providerCodexResetSubtitle, type ProviderUsagePayload, type ProviderUsageSection, type ProviderUsageWindow } from './providerUsage';
+import { opencodeVisibleQuotaWindows, orderWorkbuddyQuotaWindows, workbuddyNumber, workbuddyRemainingCredits, providerUsesMultiAccountLayout, minimaxDailyTokens, minimaxUsageRows, formatProviderCredits, orderProviderUsageAccountGroups, orderNewApiUsageRows, providerUsageAccountHasActiveQuotaWall, providerUsagePercent, providerVyceCalls, providerCodexMobileResetSubtitle, providerCodexResetSubtitle, type ProviderUsagePayload, type ProviderUsageSection, type ProviderUsageWindow } from './providerUsage';
 import { migrateChatViewState } from './chatViewState';
 import { preferNewerSessionModel } from './sessionModelReconcile';
 import { canonicalizePinnedIds, filterPinnedCanonicalAliases, preferServerRootTitle, replacePinnedSessionId, reorderPinnedIds, splitSidebarSessions } from './sessionListFilter';
@@ -3297,6 +3297,9 @@ function ProviderUsageMain(props: {
             const minimaxDaily = enabled ? minimaxDailyTokens(section) : '';
             const geminiDaily = enabled && provider.provider === 'antigravity' ? section?.daily?.find((entry) => entry.account === 'Gemini')?.used : undefined;
             const geminiDailyText = geminiDaily === undefined ? '' : `${geminiDaily >= 0.05 ? '+' : ''}${Number(geminiDaily.toFixed(1))}%`;
+            const isWorkbuddy = enabled && provider.provider === 'workbuddy';
+            const workbuddyAvailable = isWorkbuddy ? section?.available_credits : undefined;
+            const workbuddyToday = isWorkbuddy ? section?.windows.find((window) => window.window === '今日积分用量')?.used : undefined;
             const titleMeta = providerTitleMeta(provider.provider, section?.description);
             const tableOnly = provider.provider === 'agentrouter' || provider.provider === 'justwoker' || provider.provider === 'hcnsec' || provider.provider === 'openrouter' || provider.provider === 'deepseek' || provider.provider === 'atlascloud' || provider.provider === 'vyceai';
             const stale = Boolean(enabled && section?.captured_at && Date.now() / 1000 - section.captured_at > 30 * 60);
@@ -3307,6 +3310,8 @@ function ProviderUsageMain(props: {
               ? (loading ? t('usage.querying') : (section ? '' : provider.query_ready ? '' : t('usage.credentialsNeeded')))
               : (provider.query_ready ? t('usage.closed') : provider.configured ? t('usage.credentialsNeeded') : t('usage.notConfigured'));
             const subtitleDetails = [
+              ...(workbuddyAvailable != null ? [tf('usage.workbuddyAvailable', workbuddyNumber.format(workbuddyAvailable))] : []),
+              ...(workbuddyToday ? [tf('usage.today', `${workbuddyNumber.format(Number.parseFloat(workbuddyToday))} Credit`)] : []),
               ...(minimaxDaily ? [tf('usage.today', `${minimaxDaily} token`)] : []),
               ...(geminiDailyText ? [tf('usage.today', geminiDailyText)] : []),
               ...(tableOnly && provider.provider !== 'vyceai' ? [providerTodayLabel(section)] : []),
@@ -3493,9 +3498,10 @@ function ProviderUsageSectionView({ section, loading = false }: { section: Provi
     const quotaDetail = quota ? tf('usage.creditUsed', formatProviderCredits(quota.used), formatProviderCredits(quota.limit)) : undefined;
     const percent = providerUsagePercent(win.used);
     const progressPercent = percent === null ? null : Math.min(100, Math.max(0, percent));
+    const amount = section.provider === 'workbuddy' ? workbuddyRemainingCredits(win.used) : integerPercentText(win.used);
     return <article className="provider-usage-window" key={`${win.window}-${index}`} title={quotaDetail}>
-      <div className="provider-usage-window-head"><strong>{accountScoped ? (providerAccountWindowParts(win.window, section.provider)?.[1] || win.window) : win.window}{quota && <span className="provider-usage-quota-remaining" aria-label={tf('usage.remainingCredit', formatProviderCredits(quota.remaining))}>{formatProviderCredits(quota.remaining)}</span>}</strong><span style={{ fontSize: '11px', lineHeight: 1 }}>{integerPercentText(win.used)}</span></div>
-      {progressPercent !== null && <div className={`provider-usage-progress ${usagePercentTone(progressPercent)}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressPercent} aria-valuetext={integerPercentText(win.used)}><span style={{ width: `${progressPercent}%` }} /></div>}
+      <div className="provider-usage-window-head"><strong>{accountScoped ? (providerAccountWindowParts(win.window, section.provider)?.[1] || win.window) : win.window}{quota && <span className="provider-usage-quota-remaining" aria-label={tf('usage.remainingCredit', formatProviderCredits(quota.remaining))}>{formatProviderCredits(quota.remaining)}</span>}</strong><span style={{ fontSize: '11px', lineHeight: 1 }}>{amount}</span></div>
+      {progressPercent !== null && <div className={`provider-usage-progress ${usagePercentTone(progressPercent)}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressPercent} aria-valuetext={section.provider === 'workbuddy' ? tf('usage.remainingCredit', amount) : amount}><span style={{ width: `${progressPercent}%` }} /></div>}
       {(win.reset && win.reset !== '-') || section.provider === 'commandcode' ? <p className="provider-usage-window-reset">{win.reset && win.reset !== '-' ? tf('usage.reset', providerResetDurationText(win.reset)) : '\u00a0'}</p> : null}
     </article>;
   };
