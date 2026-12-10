@@ -3310,8 +3310,8 @@ function ProviderUsageMain(props: {
               ? (loading ? t('usage.querying') : (section ? '' : provider.query_ready ? '' : t('usage.credentialsNeeded')))
               : (provider.query_ready ? t('usage.closed') : provider.configured ? t('usage.credentialsNeeded') : t('usage.notConfigured'));
             const subtitleDetails = [
-              ...(workbuddyAvailable != null ? [tf('usage.workbuddyAvailable', workbuddyNumber.format(workbuddyAvailable))] : []),
-              ...(workbuddyToday ? [tf('usage.today', `${workbuddyNumber.format(Number.parseFloat(workbuddyToday))} Credit`)] : []),
+              ...(workbuddyAvailable != null ? [tf('usage.workbuddyAvailable', tf('usage.workbuddyCreditAmount', workbuddyNumber.format(workbuddyAvailable)))] : []),
+              ...(workbuddyToday ? [tf('usage.today', tf('usage.workbuddyCreditAmount', workbuddyNumber.format(Number.parseFloat(workbuddyToday))))] : []),
               ...(minimaxDaily ? [tf('usage.today', `${minimaxDaily} token`)] : []),
               ...(geminiDailyText ? [tf('usage.today', geminiDailyText)] : []),
               ...(tableOnly && provider.provider !== 'vyceai' ? [providerTodayLabel(section)] : []),
@@ -3498,7 +3498,8 @@ function ProviderUsageSectionView({ section, loading = false }: { section: Provi
     const quotaDetail = quota ? tf('usage.creditUsed', formatProviderCredits(quota.used), formatProviderCredits(quota.limit)) : undefined;
     const percent = providerUsagePercent(win.used);
     const progressPercent = percent === null ? null : Math.min(100, Math.max(0, percent));
-    const amount = section.provider === 'workbuddy' ? workbuddyRemainingCredits(win.used) : integerPercentText(win.used);
+    const remaining = section.provider === 'workbuddy' ? workbuddyRemainingCredits(win.used) : null;
+    const amount = remaining === null ? integerPercentText(win.used) : remaining === '—' ? remaining : tf('usage.workbuddyCreditAmount', remaining);
     return <article className="provider-usage-window" key={`${win.window}-${index}`} title={quotaDetail}>
       <div className="provider-usage-window-head"><strong>{accountScoped ? (providerAccountWindowParts(win.window, section.provider)?.[1] || win.window) : win.window}{quota && <span className="provider-usage-quota-remaining" aria-label={tf('usage.remainingCredit', formatProviderCredits(quota.remaining))}>{formatProviderCredits(quota.remaining)}</span>}</strong><span style={{ fontSize: '11px', lineHeight: 1 }}>{amount}</span></div>
       {progressPercent !== null && <div className={`provider-usage-progress ${usagePercentTone(progressPercent)}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progressPercent} aria-valuetext={section.provider === 'workbuddy' ? tf('usage.remainingCredit', amount) : amount}><span style={{ width: `${progressPercent}%` }} /></div>}

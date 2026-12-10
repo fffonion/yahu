@@ -498,9 +498,10 @@ describe('provider usage view', () => {
   test('WorkBuddy displays available credits and the Shanghai-day Credits line without a cumulative used total', () => {
     const source = app();
     expect(source).toContain('section?.available_credits');
-    expect(source).toContain("tf('usage.workbuddyAvailable', workbuddyNumber.format(workbuddyAvailable))");
+    expect(source).toContain("tf('usage.workbuddyAvailable', tf('usage.workbuddyCreditAmount', workbuddyNumber.format(workbuddyAvailable)))");
     expect(source).toContain("section?.windows.find((window) => window.window === '今日积分用量')");
-    expect(source).toContain("section.provider === 'workbuddy' ? workbuddyRemainingCredits(win.used) : integerPercentText(win.used)");
+    expect(source).toContain("tf('usage.today', tf('usage.workbuddyCreditAmount', workbuddyNumber.format(Number.parseFloat(workbuddyToday))))");
+    expect(source).toContain("tf('usage.workbuddyCreditAmount', remaining)");
     expect(providerUsageModule.workbuddyRemainingCredits('21.75 / 100')).toBe('78.25');
     expect(providerUsageModule.workbuddyRemainingCredits('100 / 100')).toBe('0');
     expect(providerUsageModule.workbuddyRemainingCredits(null)).toBe('—');
