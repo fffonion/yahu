@@ -55,6 +55,8 @@ const translations: Record<string, Record<string, string>> = {
   'chat.detailEntries': { en: '{0} entries in detail', 'zh-CN': '{0} 条详情', 'zh-TW': '{0} 條詳情', ja: '詳細 {0} 件' },
   'chat.emptyDesc': { en: 'Streaming chat through Hermes API Server. Message history is loaded in pages.', 'zh-CN': '通过 Hermes API Server 流式聊天，消息历史按页加载。', 'zh-TW': '透過 Hermes API Server 串流聊天，訊息歷史按頁載入。', ja: 'Hermes API Server 経由でストリーミングし、履歴はページ単位で読み込みます。' },
   'chat.sessionTimes': { en: 'Session times', 'zh-CN': '会话时间', 'zh-TW': '會話時間', ja: 'セッション時刻' },
+  'chat.lastPromptTokens': { en: 'Last prompt: {0} tokens', 'zh-CN': '上次请求输入：{0} tokens', 'zh-TW': '上次請求輸入：{0} tokens', ja: '前回の入力：{0} トークン' },
+  'chat.lastPromptUnavailable': { en: 'Last prompt usage unavailable', 'zh-CN': '暂无上次请求实测用量', 'zh-TW': '暫無上次請求實測用量', ja: '前回の入力使用量は取得できません' },
   'chat.stopStreaming': { en: 'Stop streaming', 'zh-CN': '停止输出', 'zh-TW': '停止輸出', ja: 'ストリーミング停止' },
   'chat.queueFollowUp': { en: 'Queue follow-up', 'zh-CN': '加入追问队列', 'zh-TW': '加入追問佇列', ja: 'フォローアップをキューに追加' },
   'chat.queue': { en: 'Queue', 'zh-CN': '队列', 'zh-TW': '佇列', ja: 'キュー' },

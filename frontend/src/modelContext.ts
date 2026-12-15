@@ -29,16 +29,3 @@ export function latestMessageProviderForModel(messages: ProviderMessage[], model
   }
   return '';
 }
-
-export function fallbackContextWindowForModel(modelId: string, provider = ''): number {
-  const id = modelId.toLowerCase();
-  const providerId = provider.trim().toLowerCase();
-  if (!id) return 128_000;
-  if (id.includes('gpt-5.6') && (!providerId || providerId === 'openai-codex')) return 272_000;
-  if (id.includes('gpt-5.5') || id.includes('gpt-5.4')) return 1_047_576;
-  if (id.includes('claude')) return 200_000;
-  if (id.includes('grok-4')) return 256_000;
-  if (id.includes('minimax-m3') || id.includes('minimax-m2')) return 1_000_000;
-  if (id.includes('gemini')) return 1_000_000;
-  return 128_000;
-}

@@ -10,7 +10,7 @@ import { captureElementPng, deliverSnapshot, snapshotFileName } from './chartSna
 import { formatFileSize } from './formatFileSize';
 import { createStreamAnimator } from './streamAnimator';
 import { currentModelDisplayOption, modelMenuLabel, modelTriggerLabel, orderedModelOptions, providerDisplayName } from './modelDisplay';
-import { fallbackContextWindowForModel, latestMessageProviderForModel, resolvePreferredModelProvider as resolveModelProvider, selectModelOption } from './modelContext';
+import { latestMessageProviderForModel, resolvePreferredModelProvider as resolveModelProvider, selectModelOption } from './modelContext';
 import { ChatTranscript, type ChatMessage, type ChatTurnMetrics } from './ChatTranscript';
 import { ReviewPane } from './ReviewPane';
 import { startVisiblePolling } from './visiblePolling';
@@ -106,7 +106,7 @@ type RuntimeConfig = { api_url?: string; api_proxy_base?: string };
 type MessagePage = ChatHistoryPageRaw & Required<Pick<ChatHistoryPageRaw, 'data' | 'has_older' | 'has_newer'>>;
 type SessionMessageCache = { messages: ChatMessage[]; hasOlder: boolean; hasNewer: boolean; total?: number };
 type UserMessageNavItem = { id: string; role: 'user'; content: string; assistant_preview?: string; timestamp?: string | number; position: number; index: number; total: number };
-type ContextWindowSnapshot = { sessionId: string; used: number; approximate?: boolean; compressed?: boolean };
+type ContextWindowSnapshot = { sessionId: string; lastPromptTokens: number; contextLength?: number };
 
 const DEFAULT_API_BASE = '/hermes';
 const SESSION_API_BASE = '/hermes';
@@ -537,56 +537,21 @@ function flattenModelOptions(body: any): ModelOption[] {
   return out;
 }
 
-function exactContextWindowTokens(messages: ChatMessage[]): number {
-  return messages.reduce((sum, message) => sum + (message.tokenCount || 0), 0);
-}
-function roughTokenCount(text: string): number {
-  const value = String(text || '').trim();
-  if (!value) return 0;
-  const cjk = value.match(/[\u3040-\u30ff\u3400-\u9fff\uf900-\ufaff]/g)?.length || 0;
-  const rest = Math.max(0, value.length - cjk);
-  return Math.max(1, Math.ceil(cjk * 1.5 + rest / 4));
-}
-function estimateContextWindowTokens(messages: ChatMessage[], input: string, attachments: Attachment[]): number {
-  const messageTokens = messages.reduce((sum, message) => {
-    if (message.tokenCount !== undefined) return sum + message.tokenCount;
-    return sum + roughTokenCount(message.content) + roughTokenCount(message.reasoning || '');
-  }, 0);
-  return messageTokens + estimateDraftContextTokens(input, attachments);
-}
-function estimateDraftContextTokens(input: string, attachments: Attachment[]): number {
-  const inputTokens = roughTokenCount(input);
-  const attachmentTokens = attachments.reduce((sum, attachment) => {
-    if (attachment.text) return sum + roughTokenCount(attachment.text);
-    if (attachment.kind === 'image') return sum + 85;
-    return sum + Math.max(1, Math.ceil((attachment.size || 0) / 1024));
-  }, 0);
-  return inputTokens + attachmentTokens;
-}
-function contextWindowTokens(messages: ChatMessage[], input: string, attachments: Attachment[], hasUnloadedHistory: boolean, serverUsage?: { used?: number; approximate?: boolean }): { used: number; approximate: boolean } {
-  if (serverUsage && typeof serverUsage.used === 'number' && Number.isFinite(serverUsage.used)) {
-    const draftTokens = estimateDraftContextTokens(input, attachments);
-    return { used: Math.max(0, serverUsage.used) + draftTokens, approximate: Boolean(serverUsage.approximate || draftTokens > 0) };
-  }
-  if (!input.trim() && !attachments.length && !hasUnloadedHistory && messages.length && messages.every((message) => !message.pending && message.tokenCount !== undefined)) {
-    return { used: exactContextWindowTokens(messages), approximate: false };
-  }
-  return { used: estimateContextWindowTokens(messages, input, attachments), approximate: true };
-}
-function formatContextTokens(value: number): string {
-  if (value >= 1000000) return `${(value / 1000000).toFixed(value % 1000000 === 0 ? 0 : 1)}M`;
-  if (value >= 1000) return `${Math.round(value / 1000)}k`;
-  return String(Math.max(0, Math.round(value)));
-}
-function ContextWindowMeter({ used, total, approximate = false }: { used?: number; total?: number; approximate?: boolean }) {
-  if (!total) return null;
-  const safeTotal = Math.max(1, total || 1);
-  const hasUsed = typeof used === 'number' && Number.isFinite(used) && used >= 0;
-  const safeUsed = hasUsed ? Math.max(0, used || 0) : undefined;
-  const pct = safeUsed === undefined ? 0 : Math.min(100, Math.round(safeUsed / safeTotal * 100));
-  const label = `${safeUsed === undefined ? '~' : `${approximate ? '~' : ''}${formatContextTokens(safeUsed)}`} / ${formatContextTokens(safeTotal)}`;
-  const ariaLabel = approximate ? `Estimated context window ${label}` : safeUsed === undefined ? `Context window usage unavailable / ${formatContextTokens(safeTotal)}` : `Context window ${label}`;
-  return <div className="context-window-meter" role="meter" aria-valuemin={0} aria-valuemax={safeTotal} aria-valuenow={safeUsed} title={ariaLabel} aria-label={ariaLabel}>
+function ContextWindowMeter({ usage }: { usage?: ContextWindowSnapshot }) {
+  if (!usage) return <div className="context-window-meter" title={t('chat.lastPromptUnavailable')}>
+    <span className="context-window-label" aria-label={t('chat.lastPromptUnavailable')}>—</span>
+  </div>;
+  const { lastPromptTokens, contextLength } = usage;
+  const used = lastPromptTokens.toLocaleString();
+  const description = tf('chat.lastPromptTokens', used);
+  if (!contextLength) return <div className="context-window-meter" title={description}>
+    <span className="context-window-label" aria-label={description}>{used} tokens</span>
+  </div>;
+  const total = contextLength.toLocaleString();
+  const label = `${used} / ${total}`;
+  const ariaLabel = `${description} / ${total}`;
+  const pct = Math.min(100, lastPromptTokens / contextLength * 100);
+  return <div className="context-window-meter" role="meter" aria-valuemin={0} aria-valuemax={contextLength} aria-valuenow={Math.min(lastPromptTokens, contextLength)} title={ariaLabel} aria-label={ariaLabel}>
     <span className="context-window-track"><span className="context-window-fill" style={{ width: `${pct}%` }} /></span>
     <span className="context-window-label">{label}</span>
   </div>;
@@ -1320,12 +1285,13 @@ export default function App() {
       return;
     }
     try {
-      const res = await fetch(`/chat/context-window/${encodeURIComponent(sessionId)}`);
+      const res = await fetch(`/chat/context-window/${encodeURIComponent(sessionId)}`, { cache: 'no-store' });
       if (!res.ok) throw new Error(await res.text());
       const body = await res.json();
       if (req !== contextWindowRequestRef.current || activeSessionIdRef.current !== sessionId) return;
-      const used = Number(body.used);
-      setContextWindowSnapshot(Number.isFinite(used) ? { sessionId, used, approximate: Boolean(body.approximate), compressed: Boolean(body.compressed) } : null);
+      const lastPromptTokens = typeof body.last_prompt_tokens === 'number' && Number.isSafeInteger(body.last_prompt_tokens) && body.last_prompt_tokens > 0 ? body.last_prompt_tokens : undefined;
+      const contextLength = typeof body.context_length === 'number' && Number.isSafeInteger(body.context_length) && body.context_length > 0 ? body.context_length : undefined;
+      setContextWindowSnapshot(lastPromptTokens !== undefined ? { sessionId, lastPromptTokens, contextLength } : null);
     } catch { if (req === contextWindowRequestRef.current) setContextWindowSnapshot(null); }
   }, []);
 
@@ -4482,7 +4448,6 @@ function ChatMain(props: ChatMainProps) {
   const exactCurrentOption = currentModel ? findModelOption(props.models, currentModel, sessionProvider) : undefined;
   const currentOption = currentModel && !exactCurrentOption ? currentModelDisplayOption(currentModel, props.models, sessionProvider) : undefined;
   const currentModelOption = exactCurrentOption || currentOption;
-  const contextModelOption = exactCurrentOption || (currentModel ? findModelOption(props.models, currentModel) : undefined);
   const modelOptions = orderedModelOptions(currentOption ? [currentOption, ...props.models] : props.models, currentModel, sessionProvider);
   const effortOptions = REASONING_EFFORTS.map((x) => ({ id: x, label: x }));
   const visibleMessages = useMemo(() => visibleChatMessages<ChatMessage>(props.messages, props.showReasoning, props.showToolCalls), [props.messages, props.showReasoning, props.showToolCalls]);
@@ -4543,8 +4508,7 @@ function ChatMain(props: ChatMainProps) {
     event.stopPropagation();
     if (reviewPath) props.onStartWorkspaceReview(reviewPath);
   };
-  const contextWindowTotal = contextModelOption?.contextLength || fallbackContextWindowForModel(currentModel, sessionProvider);
-  const contextWindowUsage = contextWindowTokens(props.messages, props.input, props.attachments, props.hasOlder || props.hasNewer, props.contextWindowSnapshot?.sessionId === props.activeSessionId ? props.contextWindowSnapshot : undefined);
+  const contextWindowUsage = props.contextWindowSnapshot?.sessionId === props.activeSessionId ? props.contextWindowSnapshot : undefined;
   const preserveChatScrollForVisibilityChange = (nextShowReasoning: boolean, nextShowToolCalls: boolean, apply: () => void) => {
     const scroller = props.chatScrollRef.current;
     const nextVisibleMessages = visibleChatMessages<ChatMessage>(props.messages, nextShowReasoning, nextShowToolCalls);
@@ -4585,7 +4549,7 @@ function ChatMain(props: ChatMainProps) {
     return () => resizeObserver.disconnect();
   }, [visibleMessages.length, props.activeSessionId, props.chatScrollRef, props.messages[0]?.id, props.messages[props.messages.length - 1]?.id, scheduleSubagentWindowUpdate]);
   return <main className={`main-panel chat-main-panel ${props.desktopCompactMessages ? 'desktop-compact-chat' : ''}${isMobile ? ' mobile-compact-chat' : ''}`}>
-    <header className="chat-header"><MobileHeaderDrawerButton open={props.mobileSidebarOpen} onClick={props.toggleMobileSidebar} /><div className="chat-header-copy"><h1>{activeTitle}</h1><div className="chat-header-meta"><span className={`chat-total-count${props.historyTotal === null ? ' loading' : ''}`} aria-busy={props.historyTotal === null}>{props.messages.length || 0} loaded · <span>{props.historyTotal ?? '—'} total</span></span><div className="mobile-chat-context"><ContextWindowMeter used={contextWindowUsage.used} approximate={contextWindowUsage.approximate} total={contextWindowTotal} /></div></div></div><div className="chat-header-actions"><div className="session-header-times" aria-label={t('chat.sessionTimes')}>{headerTimes.started && <time>{headerTimes.started}</time>}{headerTimes.latest && <time>{headerTimes.latest}</time>}</div><div className="desktop-chat-context"><ContextWindowMeter used={contextWindowUsage.used} approximate={contextWindowUsage.approximate} total={contextWindowTotal} /></div>
+    <header className="chat-header"><MobileHeaderDrawerButton open={props.mobileSidebarOpen} onClick={props.toggleMobileSidebar} /><div className="chat-header-copy"><h1>{activeTitle}</h1><div className="chat-header-meta"><span className={`chat-total-count${props.historyTotal === null ? ' loading' : ''}`} aria-busy={props.historyTotal === null}>{props.messages.length || 0} loaded · <span>{props.historyTotal ?? '—'} total</span></span><div className="mobile-chat-context"><ContextWindowMeter usage={contextWindowUsage} /></div></div></div><div className="chat-header-actions"><div className="session-header-times" aria-label={t('chat.sessionTimes')}>{headerTimes.started && <time>{headerTimes.started}</time>}{headerTimes.latest && <time>{headerTimes.latest}</time>}</div><div className="desktop-chat-context"><ContextWindowMeter usage={contextWindowUsage} /></div>
         <HeaderToolstrip theme={props.theme} setTheme={props.setTheme} mode={props.mode} onNavigateToSettings={props.onNavigateToSettings} /></div></header>
     <ChatUserNavigator items={props.userMessageNav || []} loading={props.userNavLoading} sessionId={props.activeSessionId} activeIds={activeNavigatorIds} onJumpToMessage={jumpToHistoryMessage} chatScrollRef={props.chatScrollRef} getStreamFollowMode={getActiveStreamFollowMode} />
     <div className="subagent-progress-overlay" onWheel={onStatusOverlayWheel} onClick={onSubagentAreaClick}><SubagentProgressStack sessionId={props.activeSessionId} beforeTime={subagentBeforeTime} showReasoning={props.showReasoning} showToolCalls={props.showToolCalls} compact={props.desktopCompactMessages} collapseToken={statusBarCollapseToken} /></div>

@@ -656,89 +656,37 @@
         assert!(resolve_chat_media_path("/etc/passwd", &std::env::temp_dir()).is_err());
     }
 
-    #[test]
-    fn context_window_usage_counts_from_latest_compression_summary() {
-        let messages = vec![
-            serde_json::json!({"id": 1, "role": "user", "content": "old history", "token_count": 1000}),
-            serde_json::json!({"id": 2, "role": "assistant", "content": "Context compressed summary: old history", "token_count": 75, "compression_summary": true}),
-            serde_json::json!({"id": 3, "role": "user", "content": "new turn", "tokenCount": 8}),
-            serde_json::json!({"id": 4, "role": "assistant", "content": "reply without token"}),
-        ];
-
-        let usage = estimate_context_window_usage(&messages);
-
-        assert_eq!(usage.used, 75 + 8 + rough_context_token_count("reply without token"));
-        assert!(usage.approximate);
-        assert!(usage.compressed);
-        assert_eq!(usage.compression_boundary_id, Some(serde_json::json!(2)));
-        assert_eq!(usage.counted_messages, 3);
-        assert_eq!(usage.total_messages, 4);
-    }
-
     #[tokio::test]
-    async fn context_window_usage_starts_after_latest_compression_split() {
-        async fn api_session(AxumPath(session_id): AxumPath<String>) -> Json<serde_json::Value> {
-            let (parent, end_reason) = match session_id.as_str() {
-                "child" => (Some("root"), None),
-                "root" => (None, Some("compression")),
-                _ => (None, None),
-            };
-            Json(serde_json::json!({
-                "object": "hermes.session",
-                "session": {"id": session_id, "parent_session_id": parent, "end_reason": end_reason}
-            }))
-        }
-
-        async fn api_messages(AxumPath(session_id): AxumPath<String>) -> Json<serde_json::Value> {
-            let (id, tokens) = match session_id.as_str() {
-                "root" => (1, 1000),
-                _ => (2, 100),
-            };
-            Json(serde_json::json!({"object":"list","data":[{
-                "id": id,
-                "session_id": session_id,
-                "role":"user",
-                "content": format!("{session_id} message"),
-                "token_count": tokens
-            }]}))
-        }
-
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
-
-        let api_app = Router::new()
-            .route("/api/sessions/{session_id}", get(api_session))
-            .route("/api/sessions/{session_id}/messages", get(api_messages));
-        tokio::spawn(async move { axum::serve(listener, api_app).await.unwrap() });
+    async fn context_window_reads_only_the_latest_gateway_prompt_measurement() {
         let temp = tempfile::tempdir().unwrap();
-        let state = Arc::new(test_app_state(format!("http://{addr}"), temp.path()));
-
-        let resp = chat_context_window(State(state), AxumPath("child".to_string())).await;
-        let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
-        let usage: serde_json::Value = serde_json::from_slice(&body).unwrap();
-
-        assert_eq!(usage["used"], 100);
-        assert_eq!(usage["counted_messages"], 1);
-        assert_eq!(usage["total_messages"], 2);
-        assert_eq!(usage["compressed"], true);
-        assert_eq!(usage["compression_boundary_id"], serde_json::json!(1));
-    }
-
-    #[test]
-    fn context_window_usage_is_exact_when_every_counted_message_has_tokens() {
-        let messages = vec![
-            serde_json::json!({"id": 1, "role": "user", "content": "hello", "token_count": 6}),
-            serde_json::json!({"id": 2, "role": "assistant", "content": "world", "tokenCount": 9}),
-        ];
-
-        let usage = estimate_context_window_usage(&messages);
-
-        assert_eq!(usage.used, 15);
-        assert!(!usage.approximate);
-        assert!(!usage.compressed);
-        assert_eq!(usage.compression_boundary_id, None);
-        assert_eq!(usage.counted_messages, 2);
-        assert_eq!(usage.total_messages, 2);
+        let dir = temp.path().join("sessions");
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::write(dir.join("sessions.json"), serde_json::json!({
+            "_schema": "gateway metadata",
+            "private-route": {"session_id":"active", "prev_session_id":"old", "last_prompt_tokens":381415, "input_tokens":999999, "model_override":{"base_url":"not-public", "context_length":"524288"}},
+            "other-route": {"session_id":"unmeasured","last_prompt_tokens":0},
+            "compacted-route": {"session_id":"compacted","last_prompt_tokens":-1},
+            "bad-route": {"session_id":"bad","last_prompt_tokens":"100"},
+            "route-without-limit": {"session_id":"count-only","last_prompt_tokens":125963},
+            "conflict-1": {"session_id":"conflict","last_prompt_tokens":10},
+            "conflict-2": {"session_id":"conflict","last_prompt_tokens":20}
+        }).to_string()).unwrap();
+        let state = Arc::new(test_app_state("http://127.0.0.1:1".into(), temp.path()));
+        for (id, expected) in [
+            ("active", serde_json::json!({"last_prompt_tokens":381415,"context_length":524288})),
+            ("old", serde_json::json!({"last_prompt_tokens":null,"context_length":null})),
+            ("unmeasured", serde_json::json!({"last_prompt_tokens":null,"context_length":null})),
+            ("compacted", serde_json::json!({"last_prompt_tokens":null,"context_length":null})),
+            ("bad", serde_json::json!({"last_prompt_tokens":null,"context_length":null})),
+            ("count-only", serde_json::json!({"last_prompt_tokens":125963,"context_length":null})),
+            ("conflict", serde_json::json!({"last_prompt_tokens":null,"context_length":null})),
+        ] {
+            let resp = chat_context_window(State(state.clone()), AxumPath(id.into())).await;
+            assert_eq!(resp.status(), StatusCode::OK, "{id}");
+            assert_eq!(resp.headers()[header::CACHE_CONTROL], "no-store");
+            let body = axum::body::to_bytes(resp.into_body(), usize::MAX).await.unwrap();
+            assert_eq!(serde_json::from_slice::<serde_json::Value>(&body).unwrap(), expected, "{id}");
+        }
     }
 
     #[test]

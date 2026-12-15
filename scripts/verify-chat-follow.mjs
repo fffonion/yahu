@@ -46,7 +46,7 @@ try{
       if(p.startsWith('/chat/user-nav/'))body={data:[],total:messages.length};
       if(p.endsWith('/canonical'))body={id:session.id,canonical_id:session.id};
       if(p.startsWith('/hermes/api/sessions/'))body={data:session};
-      if(p.startsWith('/chat/context-window/'))body={used:5000,approximate:false};
+      if(p.startsWith('/chat/context-window/'))body={last_prompt_tokens:5000,context_length:null};
       if(p.endsWith('/reasoning'))body={reasoning_effort:'medium'};
       if(p.endsWith('/status'))body={running:true};
       if(p==='/workspace/list')body={path:'',entries:[]};

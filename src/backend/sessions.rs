@@ -2433,7 +2433,7 @@ fn fetch_local_active_message_tail(
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
     let reasoning_columns = local_reasoning_select_columns(&conn)?;
-    let message_filter = local_message_history_filter(&conn, SessionMessageJoinMode::VisibleHistory)?;
+    let message_filter = local_message_history_filter(&conn)?;
     let entry_ids = local_history_entry_ids(&conn, session_id)?;
     if entry_ids.is_empty() {
         return Ok(None);
@@ -2576,7 +2576,7 @@ fn fetch_local_message_window_around(
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
     let reasoning_columns = local_reasoning_select_columns(&conn)?;
-    let message_filter = local_message_history_filter(&conn, SessionMessageJoinMode::VisibleHistory)?;
+    let message_filter = local_message_history_filter(&conn)?;
     let entry_ids = local_history_entry_ids(&conn, session_id)?;
     if entry_ids.is_empty() {
         return Ok(None);
@@ -3099,7 +3099,7 @@ fn fetch_local_user_nav_messages(
     if entries.is_empty() {
         return Ok(None);
     }
-    let message_filter = local_message_history_filter(&conn, SessionMessageJoinMode::VisibleHistory)?;
+    let message_filter = local_message_history_filter(&conn)?;
     let mut prefix_lengths = Vec::with_capacity(entries.len());
     let mut seen = HashSet::new();
     let mut total = 0usize;
@@ -3188,27 +3188,17 @@ fn watch_message_window(mut items: Vec<serde_json::Value>) -> Vec<serde_json::Va
     items
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Default, Debug, Eq, PartialEq, Serialize)]
 struct ContextWindowUsage {
-    used: i64,
-    approximate: bool,
-    compressed: bool,
-    compression_boundary_id: Option<serde_json::Value>,
-    counted_messages: usize,
-    total_messages: usize,
+    last_prompt_tokens: Option<u64>,
+    context_length: Option<u64>,
 }
 
 #[derive(Debug)]
-struct ContextWindowMessages {
+struct SessionHistoryMessages {
     messages: Vec<serde_json::Value>,
     boundary_start: usize,
     compression_boundary_id: Option<serde_json::Value>,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum SessionMessageJoinMode {
-    ContextWindow,
-    VisibleHistory,
 }
 
 #[derive(Clone, Debug)]
@@ -3222,29 +3212,6 @@ impl SessionLineageEntry {
     fn compression_ended(&self) -> bool {
         self.end_reason.as_deref() == Some("compression")
     }
-}
-
-fn numeric_json_field(value: &serde_json::Value) -> Option<i64> {
-    value
-        .as_i64()
-        .or_else(|| value.as_u64().and_then(|v| i64::try_from(v).ok()))
-        .or_else(|| value.as_f64().map(|v| v.round() as i64))
-        .or_else(|| value.as_str().and_then(|v| v.trim().parse::<i64>().ok()))
-        .filter(|v| *v > 0)
-}
-
-fn message_token_count(message: &serde_json::Value) -> Option<i64> {
-    message
-        .get("token_count")
-        .or_else(|| message.get("tokenCount"))
-        .or_else(|| message.get("tokens"))
-        .and_then(numeric_json_field)
-        .or_else(|| {
-            message
-                .get("usage")
-                .and_then(|usage| usage.get("total_tokens"))
-                .and_then(numeric_json_field)
-        })
 }
 
 fn collect_json_text(value: &serde_json::Value, out: &mut String) {
@@ -3268,126 +3235,6 @@ fn collect_json_text(value: &serde_json::Value, out: &mut String) {
             }
         }
         _ => {}
-    }
-}
-
-fn message_context_text(message: &serde_json::Value) -> String {
-    let mut text = String::new();
-    if let Some(content) = message.get("content") {
-        collect_json_text(content, &mut text);
-    }
-    if let Some(reasoning) = message.get("reasoning").or_else(|| message.get("thinking")) {
-        collect_json_text(reasoning, &mut text);
-    }
-    text
-}
-
-fn rough_context_token_count(text: &str) -> i64 {
-    let trimmed = text.trim();
-    if trimmed.is_empty() {
-        return 0;
-    }
-    let mut cjk = 0i64;
-    let mut rest = 0i64;
-    for ch in trimmed.chars() {
-        if ('\u{3040}'..='\u{30ff}').contains(&ch)
-            || ('\u{3400}'..='\u{9fff}').contains(&ch)
-            || ('\u{f900}'..='\u{faff}').contains(&ch)
-        {
-            cjk += 1;
-        } else {
-            rest += 1;
-        }
-    }
-    ((cjk as f64 * 1.5) + (rest as f64 / 4.0)).ceil().max(1.0) as i64
-}
-
-fn message_estimated_token_count(message: &serde_json::Value) -> i64 {
-    rough_context_token_count(&message_context_text(message))
-}
-
-fn truthy_field(message: &serde_json::Value, keys: &[&str]) -> bool {
-    keys.iter().any(|key| {
-        message
-            .get(*key)
-            .and_then(|value| value.as_bool())
-            .unwrap_or(false)
-    })
-}
-
-fn is_context_compression_summary(message: &serde_json::Value) -> bool {
-    if truthy_field(
-        message,
-        &[
-            "compression_summary",
-            "compressed_context",
-            "context_compressed",
-            "is_compression_summary",
-        ],
-    ) {
-        return true;
-    }
-    let mut marker = String::new();
-    for key in ["type", "event", "kind", "name", "summary_type"] {
-        if let Some(text) = message.get(key).and_then(|value| value.as_str()) {
-            marker.push_str(text);
-            marker.push('\n');
-        }
-    }
-    marker.push_str(&message_context_text(message));
-    let lower = marker.to_lowercase();
-    lower.contains("context compressed")
-        || lower.contains("compressed context")
-        || lower.contains("compressed conversation")
-        || lower.contains("conversation summary")
-        || lower.contains("compression summary")
-        || lower.contains("上下文压缩")
-        || lower.contains("压缩摘要")
-}
-
-fn latest_context_compression_boundary(messages: &[serde_json::Value]) -> Option<usize> {
-    messages.iter().rposition(is_context_compression_summary)
-}
-
-#[cfg(test)]
-fn estimate_context_window_usage(messages: &[serde_json::Value]) -> ContextWindowUsage {
-    estimate_context_window_usage_from(messages, 0, None)
-}
-
-fn estimate_context_window_usage_from(
-    messages: &[serde_json::Value],
-    explicit_start: usize,
-    explicit_boundary_id: Option<serde_json::Value>,
-) -> ContextWindowUsage {
-    let summary_boundary = latest_context_compression_boundary(messages);
-    let summary_start = summary_boundary.unwrap_or(0);
-    let (start, boundary_id) = if explicit_start > summary_start {
-        (explicit_start.min(messages.len()), explicit_boundary_id)
-    } else {
-        (
-            summary_start,
-            summary_boundary.and_then(|idx| messages[idx].get("id").cloned()),
-        )
-    };
-    let counted = &messages[start..];
-    let mut used = 0i64;
-    let mut missing_tokens = false;
-    for message in counted {
-        if let Some(tokens) = message_token_count(message) {
-            used += tokens;
-        } else {
-            missing_tokens = true;
-            used += message_estimated_token_count(message);
-        }
-    }
-    let compressed = boundary_id.is_some();
-    ContextWindowUsage {
-        used,
-        approximate: missing_tokens || compressed,
-        compressed,
-        compression_boundary_id: boundary_id,
-        counted_messages: counted.len(),
-        total_messages: messages.len(),
     }
 }
 
@@ -4784,7 +4631,7 @@ fn recovered_request_dump_prefix(
 fn prepend_recovered_request_dump_prefix(
     state: &AppState,
     session_id: &str,
-    context: &mut ContextWindowMessages,
+    context: &mut SessionHistoryMessages,
 ) {
     let Some(first_history_timestamp) = context.messages.iter().find_map(nav_message_timestamp_seconds) else {
         return;
@@ -4847,11 +4694,8 @@ fn compression_carryover_prefix_len(messages: &[serde_json::Value]) -> usize {
 fn trim_compression_carryover_prefix(
     messages: &mut Vec<serde_json::Value>,
     previous_entry: Option<&SessionLineageEntry>,
-    mode: SessionMessageJoinMode,
 ) {
-    if mode != SessionMessageJoinMode::VisibleHistory
-        || !previous_entry.is_some_and(SessionLineageEntry::compression_ended)
-    {
+    if !previous_entry.is_some_and(SessionLineageEntry::compression_ended) {
         return;
     }
     let prefix_len = compression_carryover_prefix_len(messages).min(messages.len());
@@ -4862,16 +4706,15 @@ fn trim_compression_carryover_prefix(
 
 fn messages_with_context_boundary_from_entries(
     entries: &[SessionLineageEntry],
-    mode: SessionMessageJoinMode,
     mut fetch_entry_messages: impl FnMut(&str) -> anyhow::Result<Vec<serde_json::Value>>,
-) -> anyhow::Result<ContextWindowMessages> {
+) -> anyhow::Result<SessionHistoryMessages> {
     let mut messages = Vec::new();
     let mut seen = HashSet::new();
     let mut boundary_start = 0usize;
     let mut compression_boundary_id = None;
     for (idx, entry) in entries.iter().enumerate() {
         let mut entry_messages = fetch_entry_messages(&entry.id)?;
-        trim_compression_carryover_prefix(&mut entry_messages, idx.checked_sub(1).and_then(|prev| entries.get(prev)), mode);
+        trim_compression_carryover_prefix(&mut entry_messages, idx.checked_sub(1).and_then(|prev| entries.get(prev)));
         let mut entry_boundary_id = None;
         for message in entry_messages {
             if let Some(key) = nav_message_id(&message)
@@ -4893,48 +4736,16 @@ fn messages_with_context_boundary_from_entries(
             compression_boundary_id = entry_boundary_id;
         }
     }
-    Ok(ContextWindowMessages { messages, boundary_start, compression_boundary_id })
-}
-
-fn fetch_local_lineage_entries(
-    state: &AppState,
-    session_id: &str,
-) -> anyhow::Result<Option<Vec<SessionLineageEntry>>> {
-    let db_path = state.hermes_home.join("state.db");
-    if !db_path.exists() {
-        return Ok(None);
-    }
-    let conn = rusqlite::Connection::open_with_flags(
-        db_path,
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    let entries = local_session_lineage_entries(&conn, session_id)?;
-    if entries.is_empty() {
-        return Ok(None);
-    }
-    Ok(Some(entries))
-}
-
-fn fetch_local_lineage_context_messages(
-    state: &AppState,
-    session_id: &str,
-) -> anyhow::Result<Option<ContextWindowMessages>> {
-    fetch_local_context_messages_with_entries(
-        state,
-        session_id,
-        SessionMessageJoinMode::ContextWindow,
-        local_session_lineage_entries,
-    )
+    Ok(SessionHistoryMessages { messages, boundary_start, compression_boundary_id })
 }
 
 fn fetch_local_history_context_messages(
     state: &AppState,
     session_id: &str,
-) -> anyhow::Result<Option<ContextWindowMessages>> {
-    fetch_local_context_messages_with_entries(
+) -> anyhow::Result<Option<SessionHistoryMessages>> {
+    fetch_local_history_messages_with_entries(
         state,
         session_id,
-        SessionMessageJoinMode::VisibleHistory,
         local_session_complete_history_entries,
     )
 }
@@ -5015,7 +4826,7 @@ fn fetch_local_detached_session_switch_messages(
     if peer_ids.is_empty() {
         return Ok(Vec::new());
     }
-    let message_filter = local_message_history_filter(&conn, SessionMessageJoinMode::VisibleHistory)?;
+    let message_filter = local_message_history_filter(&conn)?;
     let reasoning_columns = local_reasoning_select_columns(&conn)?;
     let mut messages = Vec::new();
     for peer_id in peer_ids {
@@ -5039,7 +4850,7 @@ fn fetch_local_detached_session_switch_messages(
 fn merge_detached_session_switch_history(
     state: &AppState,
     session_id: &str,
-    context: &mut ContextWindowMessages,
+    context: &mut SessionHistoryMessages,
 ) {
     let mut detached = match fetch_local_detached_session_switch_messages(state, session_id) {
         Ok(messages) => messages,
@@ -5116,25 +4927,19 @@ fn fetch_local_rename_entries(
     Ok(Some(entries))
 }
 
-fn local_message_history_filter(
-    conn: &rusqlite::Connection,
-    mode: SessionMessageJoinMode,
-) -> rusqlite::Result<&'static str> {
-    if mode == SessionMessageJoinMode::VisibleHistory
-        && sqlite_table_has_columns(conn, "messages", &["compacted"])?
-    {
+fn local_message_history_filter(conn: &rusqlite::Connection) -> rusqlite::Result<&'static str> {
+    if sqlite_table_has_columns(conn, "messages", &["compacted"])? {
         Ok("(active = 1 OR compacted = 1)")
     } else {
         Ok("active = 1")
     }
 }
 
-fn fetch_local_context_messages_with_entries(
+fn fetch_local_history_messages_with_entries(
     state: &AppState,
     session_id: &str,
-    mode: SessionMessageJoinMode,
     entry_loader: fn(&rusqlite::Connection, &str) -> rusqlite::Result<Vec<SessionLineageEntry>>,
-) -> anyhow::Result<Option<ContextWindowMessages>> {
+) -> anyhow::Result<Option<SessionHistoryMessages>> {
     let db_path = state.hermes_home.join("state.db");
     if !db_path.exists() {
         return Ok(None);
@@ -5147,9 +4952,9 @@ fn fetch_local_context_messages_with_entries(
     if entries.is_empty() {
         return Ok(None);
     }
-    let message_filter = local_message_history_filter(&conn, mode)?;
+    let message_filter = local_message_history_filter(&conn)?;
     let reasoning_columns = local_reasoning_select_columns(&conn)?;
-    let mut context = messages_with_context_boundary_from_entries(&entries, mode, |entry_id| {
+    let mut context = messages_with_context_boundary_from_entries(&entries, |entry_id| {
         let sql = format!(
             "SELECT id, session_id, role, content, tool_call_id, tool_calls, tool_name, timestamp, token_count, finish_reason, {reasoning_columns} \
              FROM messages WHERE {message_filter} AND session_id = ?1 ORDER BY id"
@@ -5158,13 +4963,11 @@ fn fetch_local_context_messages_with_entries(
         let rows = stmt.query_map([entry_id], row_to_session_message)?;
         Ok(rows.collect::<Result<Vec<_>, _>>()?)
     })?;
-    if mode == SessionMessageJoinMode::VisibleHistory {
-        context.messages.sort_by_key(message_i64_id);
-        if let Some(boundary_id) = context.compression_boundary_id.as_ref().and_then(serde_json::Value::as_i64)
-            && let Some(index) = context.messages.iter().position(|message| message_i64_id(message) == Some(boundary_id))
-        {
-            context.boundary_start = index + 1;
-        }
+    context.messages.sort_by_key(message_i64_id);
+    if let Some(boundary_id) = context.compression_boundary_id.as_ref().and_then(serde_json::Value::as_i64)
+        && let Some(index) = context.messages.iter().position(|message| message_i64_id(message) == Some(boundary_id))
+    {
+        context.boundary_start = index + 1;
     }
     Ok(Some(context))
 }
@@ -5185,7 +4988,7 @@ fn fetch_local_detail_range(
         db_path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )?;
-    let message_filter = local_message_history_filter(&conn, SessionMessageJoinMode::VisibleHistory)?;
+    let message_filter = local_message_history_filter(&conn)?;
     let reasoning_columns = local_reasoning_select_columns(&conn)?;
     let entry_ids = local_history_entry_ids(&conn, session_id)?;
     if entry_ids.is_empty() {
@@ -5250,7 +5053,7 @@ fn fetch_local_skeleton_page(
     if entries.is_empty() {
         return Ok(None);
     }
-    let message_filter = local_message_history_filter(&conn, SessionMessageJoinMode::VisibleHistory)?;
+    let message_filter = local_message_history_filter(&conn)?;
     let reasoning_columns = local_skeleton_reasoning_select_columns(&conn)?;
     let entry_ids = entries
         .iter()
@@ -5325,14 +5128,6 @@ fn local_skeleton_reasoning_select_columns(conn: &rusqlite::Connection) -> rusql
          CASE WHEN role = 'assistant' THEN reasoning_content END AS reasoning_content, \
          {details}, {codex_items}"
     ))
-}
-
-#[cfg(test)]
-fn fetch_local_lineage_messages(
-    state: &AppState,
-    session_id: &str,
-) -> anyhow::Result<Option<Vec<serde_json::Value>>> {
-    Ok(fetch_local_lineage_context_messages(state, session_id)?.map(|context| context.messages))
 }
 
 async fn fetch_session_messages_by_id(
@@ -5446,18 +5241,17 @@ async fn session_lineage_entries(state: &AppState, session_id: &str) -> Vec<Sess
     entries
 }
 
-async fn fetch_api_context_window_messages(
+async fn fetch_api_session_history_messages(
     state: &AppState,
     entries: &[SessionLineageEntry],
-    mode: SessionMessageJoinMode,
-) -> anyhow::Result<ContextWindowMessages> {
+) -> anyhow::Result<SessionHistoryMessages> {
     let mut messages = Vec::new();
     let mut seen = HashSet::new();
     let mut boundary_start = 0usize;
     let mut compression_boundary_id = None;
     for (idx, entry) in entries.iter().enumerate() {
         let mut entry_messages = fetch_session_messages_by_id(state, &entry.id).await?;
-        trim_compression_carryover_prefix(&mut entry_messages, idx.checked_sub(1).and_then(|prev| entries.get(prev)), mode);
+        trim_compression_carryover_prefix(&mut entry_messages, idx.checked_sub(1).and_then(|prev| entries.get(prev)));
         let mut entry_boundary_id = None;
         let mut saw_session_scoped_message = false;
         let mut saw_entry_message = false;
@@ -5487,39 +5281,7 @@ async fn fetch_api_context_window_messages(
             compression_boundary_id = entry_boundary_id;
         }
     }
-    Ok(ContextWindowMessages { messages, boundary_start, compression_boundary_id })
-}
-
-async fn context_window_entries(state: &AppState, session_id: &str) -> Vec<SessionLineageEntry> {
-    let mut entries = session_lineage_entries(state, session_id).await;
-    if entries.len() <= 1 {
-        match fetch_local_lineage_entries(state, session_id) {
-            Ok(Some(local_entries)) if local_entries.len() > entries.len() => {
-                entries = local_entries;
-            }
-            Ok(_) => {}
-            Err(err) => warn!(session_id = %session_id, error = %err, "cannot read local session lineage metadata"),
-        }
-    }
-    entries
-}
-
-async fn fetch_context_window_messages(
-    state: &AppState,
-    session_id: &str,
-) -> anyhow::Result<ContextWindowMessages> {
-    let entries = context_window_entries(state, session_id).await;
-    match fetch_api_context_window_messages(state, &entries, SessionMessageJoinMode::ContextWindow).await {
-        Ok(context) => Ok(context),
-        Err(err) => {
-            warn!(session_id = %session_id, error = %err, "API Server fetch failed; falling back to local state.db");
-            match fetch_local_lineage_context_messages(state, session_id) {
-                Ok(Some(local_context)) => Ok(local_context),
-                Ok(None) => anyhow::bail!("neither API Server nor local state.db has context messages for session lineage of {session_id}"),
-                Err(local_err) => anyhow::bail!("both API Server and local state.db failed: API={err}, local={local_err}"),
-            }
-        }
-    }
+    Ok(SessionHistoryMessages { messages, boundary_start, compression_boundary_id })
 }
 
 async fn session_history_entries(state: &AppState, session_id: &str) -> Vec<SessionLineageEntry> {
@@ -5574,7 +5336,7 @@ fn trim_live_parent_links(state: &AppState, entries: &mut Vec<SessionLineageEntr
 async fn fetch_session_history_context_messages(
     state: &AppState,
     session_id: &str,
-) -> anyhow::Result<ContextWindowMessages> {
+) -> anyhow::Result<SessionHistoryMessages> {
     let entries = session_history_entries(state, session_id).await;
     let local_context = match fetch_local_history_context_messages(state, session_id) {
         Ok(context) => context,
@@ -5583,7 +5345,7 @@ async fn fetch_session_history_context_messages(
             None
         }
     };
-    let mut context = match fetch_api_context_window_messages(state, &entries, SessionMessageJoinMode::VisibleHistory).await {
+    let mut context = match fetch_api_session_history_messages(state, &entries).await {
         Ok(api_context) => match local_context {
             Some(local_context) if local_context.messages.len() > api_context.messages.len() => local_context,
             _ => api_context,
@@ -5616,22 +5378,49 @@ async fn fetch_all_session_messages_for_context(
     fetch_session_history_messages(state, session_id).await
 }
 
+fn gateway_last_prompt_usage(index: &serde_json::Value, session_id: &str) -> ContextWindowUsage {
+    let Some(index) = index.as_object() else {
+        return ContextWindowUsage::default();
+    };
+    let mut entries = index.values().filter(|entry| {
+        entry.get("session_id").and_then(serde_json::Value::as_str) == Some(session_id)
+    });
+    let Some(entry) = entries.next() else {
+        return ContextWindowUsage::default();
+    };
+    if entries.next().is_some() {
+        return ContextWindowUsage::default();
+    }
+    let last_prompt_tokens = entry.get("last_prompt_tokens")
+        .and_then(serde_json::Value::as_u64)
+        .filter(|count| *count > 0);
+    let context_length = last_prompt_tokens.and_then(|_| entry.pointer("/model_override/context_length"))
+        // Hermes sanitizes persisted override values to strings.
+        .and_then(|value| value.as_u64().or_else(|| value.as_str()?.parse::<u64>().ok()))
+        .filter(|count| *count > 0);
+    ContextWindowUsage { last_prompt_tokens, context_length }
+}
+
 async fn chat_context_window(
     State(state): State<Arc<AppState>>,
     AxumPath(session_id): AxumPath<String>,
 ) -> Response<Body> {
-    match fetch_context_window_messages(&state, &session_id).await {
-        Ok(context) => Json(estimate_context_window_usage_from(
-            &context.messages,
-            context.boundary_start,
-            context.compression_boundary_id,
-        ))
-        .into_response(),
-        Err(err) => json_error(
-            StatusCode::BAD_GATEWAY,
-            &format!("message context request failed: {err}"),
-        ),
-    }
+    use tokio::io::AsyncReadExt;
+
+    const MAX_GATEWAY_INDEX_BYTES: u64 = 8 * 1024 * 1024;
+    let read = async {
+        let path = state.hermes_home.join("sessions/sessions.json");
+        let mut file = fs::File::open(path).await?.take(MAX_GATEWAY_INDEX_BYTES + 1);
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).await?;
+        if bytes.len() as u64 > MAX_GATEWAY_INDEX_BYTES {
+            anyhow::bail!("gateway session index exceeds read limit");
+        }
+        let index = serde_json::from_slice(bytes.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&bytes))?;
+        Ok::<_, anyhow::Error>(gateway_last_prompt_usage(&index, &session_id))
+    };
+    let usage = read.await.unwrap_or_default();
+    ([(header::CACHE_CONTROL, "no-store")], Json(usage)).into_response()
 }
 
 fn session_message_id(message: &serde_json::Value) -> Option<i64> {

@@ -228,8 +228,8 @@
         }
         drop(conn);
         let state = test_app_state("http://127.0.0.1:1".to_string(), temp.path());
-        let local_messages = fetch_local_lineage_messages(&state, "child").unwrap().unwrap();
-        assert_eq!(local_messages.len(), 3);
+        let local_history = fetch_local_history_context_messages(&state, "child").unwrap().unwrap();
+        assert_eq!(local_history.messages.len(), 3);
 
         let messages = fetch_all_session_messages_for_context(&state, "child").await.unwrap();
 
@@ -459,10 +459,6 @@
         assert_eq!(content, vec!["dump prefix", "detached middle", "dump later", "current suffix"]);
         assert_eq!(messages[1]["session_id"], "switch");
         assert!(!content.contains(&"must stay isolated"));
-
-        let active_context = fetch_context_window_messages(&state, "current").await.unwrap();
-        assert_eq!(active_context.messages.len(), 1);
-        assert_eq!(active_context.messages[0]["content"], "current suffix");
     }
 
     #[tokio::test]
@@ -554,7 +550,7 @@
     }
 
     #[tokio::test]
-    async fn chat_history_includes_compacted_messages_without_context_window_counting_them() {
+    async fn chat_history_includes_compacted_messages() {
         let temp = tempfile::tempdir().unwrap();
         let db_path = temp.path().join("state.db");
         let conn = rusqlite::Connection::open(&db_path).unwrap();
@@ -594,10 +590,6 @@
         let page: serde_json::Value = serde_json::from_slice(&body).unwrap();
         let texts: Vec<_> = page["data"].as_array().unwrap().iter().map(|message| message["content"].as_str().unwrap_or("")).collect();
         assert_eq!(texts, vec!["older compacted prompt", "older compacted answer", "current active prompt"]);
-
-        let context = fetch_local_lineage_context_messages(&state, "s1").unwrap().unwrap();
-        let context_texts: Vec<_> = context.messages.iter().map(|message| message["content"].as_str().unwrap_or("")).collect();
-        assert_eq!(context_texts, vec!["current active prompt"]);
     }
 
     #[tokio::test]

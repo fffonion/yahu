@@ -290,8 +290,8 @@ describe('mobile WebUI layout and touch affordances', () => {
   test('mobile chat moves the context window indicator beside loaded and total metadata', () => {
     const source = app();
     const styles = css();
-    expect(source).toContain('<div className="chat-header-copy"><h1>{activeTitle}</h1><div className="chat-header-meta"><span className={`chat-total-count${props.historyTotal === null ? \' loading\' : \'\'}`} aria-busy={props.historyTotal === null}>{props.messages.length || 0} loaded · <span>{props.historyTotal ?? \'—\'} total</span></span><div className="mobile-chat-context"><ContextWindowMeter used={contextWindowUsage.used} approximate={contextWindowUsage.approximate} total={contextWindowTotal} /></div></div></div>');
-    expect(source).toContain('<div className="desktop-chat-context"><ContextWindowMeter used={contextWindowUsage.used} approximate={contextWindowUsage.approximate} total={contextWindowTotal} /></div>');
+    expect(source).toContain('<div className="chat-header-copy"><h1>{activeTitle}</h1><div className="chat-header-meta"><span className={`chat-total-count${props.historyTotal === null ? \' loading\' : \'\'}`} aria-busy={props.historyTotal === null}>{props.messages.length || 0} loaded · <span>{props.historyTotal ?? \'—\'} total</span></span><div className="mobile-chat-context"><ContextWindowMeter usage={contextWindowUsage} /></div></div></div>');
+    expect(source).toContain('<div className="desktop-chat-context"><ContextWindowMeter usage={contextWindowUsage} /></div>');
     expect(styles).toContain('.mobile-chat-context{display:none}');
     expect(styles).toContain('.chat-header-copy{min-width:0;flex:1 1 auto;overflow:hidden}');
     expect(styles).toContain('.chat-header-meta{display:flex;align-items:center;gap:8px;min-width:0;overflow:hidden}');
