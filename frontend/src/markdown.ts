@@ -164,24 +164,49 @@ export function isMarkdownPath(path: string) {
   return /(?:^|\/)[^/]+\.(?:md|markdown)$/i.test(path || '');
 }
 
+function columns(text: string) {
+  let width = 0;
+  for (const char of text) width += char === '\t' ? 4 - width % 4 : 1;
+  return width;
+}
+
+const leadingWhitespace = (line: string) => line.match(/^[ \t]*/)?.[0] || '';
+
+function stripIndent(line: string, indent: number) {
+  let width = 0;
+  let index = 0;
+  while (width < indent && (line[index] === ' ' || line[index] === '\t')) {
+    width += line[index] === '\t' ? 4 - width % 4 : 1;
+    index += 1;
+  }
+  return ' '.repeat(Math.max(0, width - indent)) + line.slice(index);
+}
+
+const LIST_MARKER = /^([ \t]*)([-*+]|\d{1,9}[.)])([ \t]+)(\S.*)$/;
+type ListFrame = { type: 'ul' | 'ol'; indent: number; contentIndent: number };
+
 export function markdownText(text: string) {
   const lines = String(text || '').replace(/\r\n?/g, '\n').split('\n');
   const out: string[] = [];
   let paragraph: string[] = [];
-  let listType: 'ul' | 'ol' | '' = '';
-  let listItems: string[] = [];
+  const lists: ListFrame[] = [];
   let quoteLines: string[] = [];
+  const currentList = () => lists[lists.length - 1];
 
   const flushParagraph = () => {
     if (!paragraph.length) return;
     out.push(`<p>${paragraph.map(markdownInline).join('<br/>')}</p>`);
     paragraph = [];
   };
-  const flushList = () => {
-    if (!listType || !listItems.length) return;
-    out.push(`<${listType}>${listItems.map((item) => `<li>${markdownInline(item)}</li>`).join('')}</${listType}>`);
-    listType = '';
-    listItems = [];
+  // Leave the current <li> open until a sibling or dedent so its children stay inside it.
+  const closeList = () => {
+    const frame = lists.pop();
+    if (frame) out.push(`</li></${frame.type}>`);
+  };
+  const flushList = () => { while (lists.length) closeList(); };
+  const moveToListContent = (indent: number) => {
+    while (lists.length && indent < currentList().contentIndent) closeList();
+    return lists.length > 0;
   };
   const flushQuote = () => {
     if (!quoteLines.length) return;
@@ -193,20 +218,29 @@ export function markdownText(text: string) {
   for (let i = 0; i < lines.length; i += 1) {
     const line = lines[i];
     const trimmed = line.trim();
+    const indent = columns(leadingWhitespace(line));
 
     if (/^```/.test(trimmed)) {
-      flushLoose();
+      const inList = moveToListContent(indent);
+      if (!inList) flushLoose();
+      const fence = trimmed.match(/^`+/)?.[0] || '```';
       const codeLines: string[] = [];
-      i += 1;
-      while (i < lines.length && !/^```/.test(lines[i].trim())) {
-        codeLines.push(lines[i]);
+      while (i + 1 < lines.length) {
+        const next = lines[i + 1];
+        const nextTrimmed = next.trim();
+        if (inList && nextTrimmed && columns(leadingWhitespace(next)) < currentList().contentIndent) break;
         i += 1;
+        if (nextTrimmed.startsWith(fence) && /^`+$/.test(nextTrimmed)) break;
+        codeLines.push(inList ? stripIndent(next, indent) : next);
       }
       out.push(`<pre><code>${escapeHtml(codeLines.join('\n'))}</code></pre>`);
       continue;
     }
 
     if (!trimmed) {
+      while (i + 1 < lines.length && !lines[i + 1].trim()) i += 1;
+      const next = lines[i + 1] || '';
+      if (lists.length && (LIST_MARKER.test(next) || lists.some((frame) => columns(leadingWhitespace(next)) >= frame.contentIndent))) continue;
       flushLoose();
       continue;
     }
@@ -256,19 +290,31 @@ export function markdownText(text: string) {
       continue;
     }
 
-    const unordered = line.match(/^\s*[-*+]\s+(.+)$/);
-    const ordered = line.match(/^\s*\d+[.)]\s+(.+)$/);
-    if (unordered || ordered) {
+    const item = line.match(LIST_MARKER);
+    if (item) {
       flushParagraph();
       flushQuote();
-      const nextType = unordered ? 'ul' : 'ol';
-      if (listType && listType !== nextType) flushList();
-      listType = nextType;
-      listItems.push((unordered || ordered)?.[1] || '');
+      const [, prefix, marker, gap, content] = item;
+      const type = marker.length === 1 ? 'ul' : 'ol';
+      const contentIndent = columns(prefix + marker + gap);
+      while (lists.length && indent < currentList().indent) closeList();
+      if (currentList()?.indent === indent && currentList().type !== type) closeList();
+      if (currentList()?.indent === indent) {
+        out.push('</li>');
+        currentList().contentIndent = contentIndent;
+      } else {
+        const start = type === 'ol' ? Number(marker.slice(0, -1)) : 1;
+        out.push(start === 1 ? `<${type}>` : `<${type} start="${start}">`);
+        lists.push({ type, indent, contentIndent });
+      }
+      out.push(`<li>${markdownInline(content)}`);
       continue;
     }
 
-    flushList();
+    if (moveToListContent(indent)) {
+      out.push(`<br/>${markdownInline(trimmed)}`);
+      continue;
+    }
     flushQuote();
     paragraph.push(line);
   }

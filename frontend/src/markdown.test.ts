@@ -40,6 +40,26 @@ const x = "<tag>";
     expect(html).toContain('<pre><code>const x = "&lt;tag&gt;";</code></pre>');
   });
 
+  test('nests three levels of bullets under their parent items and returns to the root list', () => {
+    const html = markdownText('- 父项\n  - 子项\n    - 孙项\n  - 子项二\n- 同级项');
+    expect(html).toBe('<ul><li>父项<ul><li>子项<ul><li>孙项</li></ul></li><li>子项二</li></ul></li><li>同级项</li></ul>');
+  });
+
+  test('preserves mixed list types, dedents, blank separators, and the starting number', () => {
+    const html = markdownText('3. **父项**\n   - 子项\n     7) `编号`\n   - 子项二\n\n4. 同级项\n\n后续正文');
+    expect(html).toBe('<ol start="3"><li><strong>父项</strong><ul><li>子项<ol start="7"><li><code>编号</code></li></ol></li><li>子项二</li></ul></li><li>同级项</li></ol><p>后续正文</p>');
+  });
+
+  test('handles tab indentation and keeps nested text escaped', () => {
+    const html = markdownText('- 父项\n\t- <tag>\n\t\t- [链接](javascript:alert)\n- 同级项');
+    expect(html).toBe('<ul><li>父项<ul><li>&lt;tag&gt;<ul><li><a href="#" target="_blank" rel="noreferrer">链接</a></li></ul></li></ul></li><li>同级项</li></ul>');
+  });
+
+  test('keeps an indented fence and its literal bullets inside a list item', () => {
+    const html = markdownText('- 父项\n  - 子项\n\n    ```txt\n    - <literal>\n    ```\n- 同级项');
+    expect(html).toBe('<ul><li>父项<ul><li>子项<pre><code>- &lt;literal&gt;</code></pre></li></ul></li><li>同级项</li></ul>');
+  });
+
   test('escapes raw html and blocks unsafe links', () => {
     const html = markdownText('hello <script>alert(1)</script> [bad](javascript:alert(1))');
     expect(html).toContain('&lt;script&gt;alert(1)&lt;/script&gt;');
