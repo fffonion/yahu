@@ -20,6 +20,7 @@ import {
   kanbanColumnsAfterPersist,
   kanbanCreatedProject,
   kanbanDragMoved,
+  kanbanPointerDrags,
   kanbanDragOpensEditor,
   kanbanDropTarget,
   kanbanEditorDraft,
@@ -642,10 +643,15 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
             return <article key={card.id} className={dragging === card.id ? 'kanban-card is-dragging' : 'kanban-card'} data-card-id={card.id} style={dragging === card.id ? { transform: `translate(${dragOffset.x}px, ${dragOffset.y}px)` } : undefined} onPointerDown={event => {
               if (event.button !== 0) return;
               dragOrigin.current = { x: event.clientX, y: event.clientY, moved: false };
+              if (!kanbanPointerDrags(event.pointerType)) return;
               setDragging(card.id);
               setDragOffset({ x: 0, y: 0 });
               event.currentTarget.setPointerCapture(event.pointerId);
             }} onPointerMove={event => {
+              if (!kanbanPointerDrags(event.pointerType)) {
+                if (kanbanDragMoved(dragOrigin.current, { x: event.clientX, y: event.clientY })) dragOrigin.current.moved = true;
+                return;
+              }
               if (dragging !== card.id) return;
               if (kanbanDragMoved(dragOrigin.current, { x: event.clientX, y: event.clientY })) dragOrigin.current.moved = true;
               if (!dragOrigin.current.moved) return;

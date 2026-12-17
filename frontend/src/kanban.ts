@@ -108,6 +108,10 @@ export function kanbanDragMoved(start: { x: number; y: number }, point: { x: num
   return Math.hypot(point.x - start.x, point.y - start.y) > 4;
 }
 
+export function kanbanPointerDrags(pointerType: string) {
+  return pointerType !== 'touch';
+}
+
 export function kanbanDragOpensEditor(moved: boolean) {
   return !moved;
 }
