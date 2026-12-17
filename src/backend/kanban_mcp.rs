@@ -296,13 +296,13 @@ fn kanban_mcp_edit(home: &Path, args: &serde_json::Value) -> Result<serde_json::
             Some(value) => kanban_normalize_title(
                 value.as_str().ok_or_else(|| "title required".to_string())?,
             )?,
-            None => old_title,
+            None => old_title.clone(),
         };
         let body = match update.get("body") {
             Some(value) => kanban_normalize_body(
                 value.as_str().ok_or_else(|| "invalid body".to_string())?,
             )?,
-            None => old_body,
+            None => old_body.clone(),
         };
         let tags = match update.get("tags") {
             Some(value) => kanban_normalize_tags(value)?,
@@ -354,6 +354,14 @@ fn kanban_mcp_edit(home: &Path, args: &serde_json::Value) -> Result<serde_json::
             "updated_at": now,
             "sa_id": sa_id
         }));
+        let changed = title != old_title
+            || body != old_body
+            || tags_json != old_tags_json
+            || status != old_status
+            || sa_id != old_sa_id;
+        if changed {
+            kanban_record_event(&tx, &project_id, id, &title, &status, Some("Agent"))?;
+        }
     }
     tx.commit().map_err(|err| err.to_string())?;
     Ok(serde_json::json!({"cards": cards}))
@@ -410,7 +418,7 @@ fn kanban_mcp_create(home: &Path, args: &serde_json::Value) -> Result<serde_json
             sa_id,
         });
     }
-    Ok(serde_json::json!({ "cards": kanban_create_cards(home, project_id, &drafts)? }))
+    Ok(serde_json::json!({ "cards": kanban_create_cards(home, project_id, &drafts, Some("Agent"))? }))
 }
 
 fn kanban_mcp_result(id: serde_json::Value, value: serde_json::Value) -> Response<Body> {

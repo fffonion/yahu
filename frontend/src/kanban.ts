@@ -189,3 +189,20 @@ export function kanbanAddTag(tags: string[], raw: string) {
 export function kanbanRemoveTag(tags: string[], tag: string) {
   return tags.filter(item => item !== tag);
 }
+
+export function kanbanHistoryTimeAt(oldest: number, newest: number, ratio: number) {
+  const span = newest - oldest;
+  if (!Number.isFinite(span) || span <= 0) return newest;
+  const clamped = Math.min(1, Math.max(0, ratio));
+  return Math.round(newest - clamped * span);
+}
+
+export function kanbanHistoryRatio(oldest: number, newest: number, time: number) {
+  const span = newest - oldest;
+  if (!Number.isFinite(span) || span <= 0) return 0;
+  return Math.min(1, Math.max(0, (newest - time) / span));
+}
+
+export function kanbanHistoryShowsAgent(source: string | null | undefined) {
+  return source === 'Agent';
+}

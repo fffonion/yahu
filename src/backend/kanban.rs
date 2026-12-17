@@ -37,7 +37,19 @@ fn kanban_open(home: &Path) -> Result<rusqlite::Connection, String> {
             sa_id TEXT
         );
         CREATE INDEX IF NOT EXISTS cards_project_status_position
-            ON cards(project_id, status, position);",
+            ON cards(project_id, status, position);
+        CREATE TABLE IF NOT EXISTS events (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL,
+            card_id TEXT NOT NULL,
+            title TEXT NOT NULL,
+            status TEXT NOT NULL,
+            source TEXT,
+            created_at INTEGER NOT NULL,
+            seq INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS events_project_seq
+            ON events(project_id, seq);",
     )
     .map_err(|err| err.to_string())?;
     kanban_ensure_sa_id_column(&conn)?;
@@ -168,6 +180,7 @@ fn kanban_create_card(
             tags: tags.to_vec(),
             sa_id: sa_id.map(str::to_string),
         }],
+        None,
     )?;
     created
         .into_iter()
@@ -187,6 +200,7 @@ fn kanban_create_cards(
     home: &Path,
     project_id: &str,
     drafts: &[KanbanCardDraft],
+    source: Option<&str>,
 ) -> Result<Vec<serde_json::Value>, String> {
     let mut conn = kanban_open(home)?;
     let tx = conn
@@ -225,6 +239,7 @@ fn kanban_create_cards(
         )
         .map_err(|err| err.to_string())?;
         kanban_renumber(&tx, project_id, &draft.status)?;
+        kanban_record_event(&tx, project_id, &id, &draft.title, &draft.status, source)?;
         let position: i64 = tx
             .query_row("SELECT position FROM cards WHERE id = ?1", [&id], |row| row.get(0))
             .map_err(|err| err.to_string())?;
@@ -433,11 +448,27 @@ fn kanban_patch_card(
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|err| err.to_string())?;
-    let (project_id, old_status): (String, String) = tx
+    let (project_id, old_status, old_title, old_body, old_tags_json, old_position): (
+        String,
+        String,
+        String,
+        String,
+        String,
+        i64,
+    ) = tx
         .query_row(
-            "SELECT project_id, status FROM cards WHERE id = ?1",
+            "SELECT project_id, status, title, body, tags_json, position FROM cards WHERE id = ?1",
             [card_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
+            },
         )
         .map_err(|_| "card not found".to_string())?;
     let next_title = match body.get("title") {
@@ -510,6 +541,19 @@ fn kanban_patch_card(
     if let Some(ids) = body.get("ids") {
         kanban_apply_ids(&tx, &project_id, &current_status, ids)?;
     }
+    let tags_json = serde_json::to_string(&tags).unwrap_or_default();
+    let mut changed = current_status != old_status
+        || title != old_title
+        || card_body != old_body
+        || tags_json != old_tags_json;
+    if let Some(ids) = body.get("ids").and_then(|value| value.as_array())
+        && let Some(index) = ids.iter().position(|value| value.as_str() == Some(card_id))
+    {
+        changed |= index as i64 != old_position;
+    }
+    if changed {
+        kanban_record_event(&tx, &project_id, card_id, &title, &current_status, None)?;
+    }
     tx.commit().map_err(|err| err.to_string())?;
     Ok(serde_json::json!({
         "id": card_id,
@@ -526,15 +570,22 @@ fn kanban_delete_card(home: &Path, card_id: &str) -> Result<serde_json::Value, S
         .transaction()
         .map_err(|err| err.to_string())?;
     let located = tx.query_row(
-        "SELECT project_id, status FROM cards WHERE id = ?1",
+        "SELECT project_id, status, title FROM cards WHERE id = ?1",
         rusqlite::params![card_id],
-        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        },
     );
-    let (project_id, status) = match located {
+    let (project_id, status, title) = match located {
         Ok(value) => value,
         Err(rusqlite::Error::QueryReturnedNoRows) => return Err("card not found".to_string()),
         Err(err) => return Err(err.to_string()),
     };
+    kanban_record_event(&tx, &project_id, card_id, &title, &status, None)?;
     tx.execute(
         "DELETE FROM cards WHERE id = ?1",
         rusqlite::params![card_id],
@@ -560,6 +611,11 @@ fn kanban_delete_project(home: &Path, project_id: &str) -> Result<serde_json::Va
     }
     tx.execute(
         "DELETE FROM cards WHERE project_id = ?1",
+        rusqlite::params![project_id],
+    )
+    .map_err(|err| err.to_string())?;
+    tx.execute(
+        "DELETE FROM events WHERE project_id = ?1",
         rusqlite::params![project_id],
     )
     .map_err(|err| err.to_string())?;
@@ -654,17 +710,21 @@ fn kanban_reorder(
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|err| err.to_string())?;
     let mut stmt = tx
-        .prepare("SELECT id FROM cards WHERE project_id = ?1 AND status = ?2")
+        .prepare("SELECT id, title, position FROM cards WHERE project_id = ?1 AND status = ?2")
         .map_err(|err| err.to_string())?;
-    let existing = stmt
+    let previous = stmt
         .query_map(rusqlite::params![project_id, status], |row| {
-            row.get::<_, String>(0)
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, i64>(2)?,
+            ))
         })
         .map_err(|err| err.to_string())?
         .collect::<Result<Vec<_>, _>>()
         .map_err(|err| err.to_string())?;
     drop(stmt);
-    let mut left = existing.clone();
+    let mut left = previous.iter().map(|row| row.0.clone()).collect::<Vec<_>>();
     let mut right = ids.to_vec();
     left.sort();
     right.sort();
@@ -677,6 +737,11 @@ fn kanban_reorder(
             rusqlite::params![index as i64, id, project_id, status],
         )
         .map_err(|err| err.to_string())?;
+        if let Some((_, title, position)) = previous.iter().find(|row| row.0 == *id)
+            && *position != index as i64
+        {
+            kanban_record_event(&tx, project_id, id, title, status, None)?;
+        }
     }
     tx.commit().map_err(|err| err.to_string())?;
     Ok(serde_json::json!({"status": status, "ids": ids}))
@@ -706,6 +771,185 @@ async fn reorder_kanban_column(
     let result = tokio::task::spawn_blocking(move || kanban_reorder(&home, &project_id, &status, &ids))
         .await;
     kanban_json(result.unwrap_or_else(|_| Err("kanban task failed".to_string())))
+}
+
+struct KanbanHistoryRow {
+    id: String,
+    card_id: String,
+    title: String,
+    status: String,
+    source: Option<String>,
+    created_at: i64,
+    seq: i64,
+}
+
+fn kanban_history_event(row: &KanbanHistoryRow) -> serde_json::Value {
+    let mut event = serde_json::json!({
+        "id": row.id,
+        "card_id": row.card_id,
+        "title": row.title,
+        "status": row.status,
+        "created_at": row.created_at,
+        "seq": row.seq,
+    });
+    if let Some(source) = &row.source {
+        event["source"] = serde_json::Value::String(source.clone());
+    }
+    event
+}
+
+fn kanban_record_event(
+    tx: &rusqlite::Transaction<'_>,
+    project_id: &str,
+    card_id: &str,
+    title: &str,
+    status: &str,
+    source: Option<&str>,
+) -> Result<(), String> {
+    let id = kanban_new_id()?;
+    let now = now_secs() as i64;
+    let seq: i64 = tx
+        .query_row(
+            "SELECT COALESCE(MAX(seq), 0) + 1 FROM events WHERE project_id = ?1",
+            [project_id],
+            |row| row.get(0),
+        )
+        .map_err(|err| err.to_string())?;
+    tx.execute(
+        "INSERT INTO events (id, project_id, card_id, title, status, source, created_at, seq) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        rusqlite::params![id, project_id, card_id, title, status, source, now, seq],
+    )
+    .map_err(|err| err.to_string())?;
+    Ok(())
+}
+
+fn kanban_history_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<KanbanHistoryRow> {
+    Ok(KanbanHistoryRow {
+        id: row.get(0)?,
+        card_id: row.get(1)?,
+        title: row.get(2)?,
+        status: row.get(3)?,
+        source: row.get(4)?,
+        created_at: row.get(5)?,
+        seq: row.get(6)?,
+    })
+}
+
+#[derive(Deserialize)]
+struct KanbanHistoryQuery {
+    before_seq: Option<i64>,
+    after_seq: Option<i64>,
+    at: Option<i64>,
+    limit: Option<i64>,
+}
+
+async fn list_kanban_history(
+    State(state): State<Arc<AppState>>,
+    AxumPath(project_id): AxumPath<String>,
+    Query(query): Query<KanbanHistoryQuery>,
+) -> Response<Body> {
+    let home = state.hermes_home.clone();
+    let result = tokio::task::spawn_blocking(move || kanban_list_history(&home, &project_id, query)).await;
+    kanban_json(result.unwrap_or_else(|_| Err("kanban task failed".to_string())))
+}
+
+fn kanban_list_history(
+    home: &Path,
+    project_id: &str,
+    query: KanbanHistoryQuery,
+) -> Result<serde_json::Value, String> {
+    let conn = kanban_open(home)?;
+    let exists: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM projects WHERE id = ?1",
+            [project_id],
+            |row| row.get(0),
+        )
+        .map_err(|err| err.to_string())?;
+    if exists == 0 {
+        return Err("project not found".to_string());
+    }
+    let limit = query.limit.unwrap_or(40).clamp(1, 100);
+    let rows = if let Some(after_seq) = query.after_seq {
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, card_id, title, status, source, created_at, seq FROM events WHERE project_id = ?1 AND seq > ?2 ORDER BY seq ASC LIMIT ?3",
+            )
+            .map_err(|err| err.to_string())?;
+        let mut page = stmt
+            .query_map(rusqlite::params![project_id, after_seq, limit], kanban_history_row)
+            .map_err(|err| err.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|err| err.to_string())?;
+        page.reverse();
+        page
+    } else if let Some(at) = query.at {
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, card_id, title, status, source, created_at, seq FROM events WHERE project_id = ?1 AND created_at <= ?2 ORDER BY seq DESC LIMIT ?3",
+            )
+            .map_err(|err| err.to_string())?;
+        stmt.query_map(rusqlite::params![project_id, at, limit], kanban_history_row)
+            .map_err(|err| err.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|err| err.to_string())?
+    } else if let Some(before_seq) = query.before_seq {
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, card_id, title, status, source, created_at, seq FROM events WHERE project_id = ?1 AND seq < ?2 ORDER BY seq DESC LIMIT ?3",
+            )
+            .map_err(|err| err.to_string())?;
+        stmt.query_map(
+            rusqlite::params![project_id, before_seq, limit],
+            kanban_history_row,
+        )
+        .map_err(|err| err.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| err.to_string())?
+    } else {
+        let mut stmt = conn
+            .prepare(
+                "SELECT id, card_id, title, status, source, created_at, seq FROM events WHERE project_id = ?1 ORDER BY seq DESC LIMIT ?2",
+            )
+            .map_err(|err| err.to_string())?;
+        stmt.query_map(rusqlite::params![project_id, limit], kanban_history_row)
+            .map_err(|err| err.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|err| err.to_string())?
+    };
+    let (has_older, has_newer) = if let (Some(newest), Some(oldest)) = (rows.first(), rows.last()) {
+        let newer: i64 = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM events WHERE project_id = ?1 AND seq > ?2)",
+                rusqlite::params![project_id, newest.seq],
+                |row| row.get(0),
+            )
+            .map_err(|err| err.to_string())?;
+        let older: i64 = conn
+            .query_row(
+                "SELECT EXISTS(SELECT 1 FROM events WHERE project_id = ?1 AND seq < ?2)",
+                rusqlite::params![project_id, oldest.seq],
+                |row| row.get(0),
+            )
+            .map_err(|err| err.to_string())?;
+        (older != 0, newer != 0)
+    } else {
+        (false, false)
+    };
+    let (oldest, newest): (Option<i64>, Option<i64>) = conn
+        .query_row(
+            "SELECT MIN(created_at), MAX(created_at) FROM events WHERE project_id = ?1",
+            [project_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(|err| err.to_string())?;
+    Ok(serde_json::json!({
+        "events": rows.iter().map(kanban_history_event).collect::<Vec<_>>(),
+        "oldest": oldest,
+        "newest": newest,
+        "has_older": has_older,
+        "has_newer": has_newer,
+    }))
 }
 
 async fn get_kanban_project(

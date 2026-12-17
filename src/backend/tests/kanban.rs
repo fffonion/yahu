@@ -1899,3 +1899,133 @@
             .collect();
         assert_eq!(order, vec![ids[2].as_str(), ids[1].as_str(), ids[0].as_str(), ids[3].as_str()]);
     }
+
+    #[tokio::test]
+    async fn kanban_history_records_every_change_and_hides_api_source() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(test_app_state(String::new(), temp.path()));
+        let project = kanban_response_json(
+            create_kanban_project(
+                State(state.clone()),
+                Json(serde_json::json!({"name": "History"})),
+            )
+            .await,
+        )
+        .await;
+        let project_id = project["id"].as_str().unwrap();
+        let created = kanban_response_json(
+            create_kanban_card(
+                State(state.clone()),
+                AxumPath(project_id.to_string()),
+                Json(serde_json::json!({"title": "API card", "body": "one"})),
+            )
+            .await,
+        )
+        .await;
+        let card_id = created["id"].as_str().unwrap();
+        kanban_response_json(
+            patch_kanban_card(
+                State(state.clone()),
+                AxumPath(card_id.to_string()),
+                Json(serde_json::json!({"body": "two", "tags": ["label"]})),
+            )
+            .await,
+        )
+        .await;
+        kanban_response_json(
+            delete_kanban_card(State(state.clone()), AxumPath(card_id.to_string())).await,
+        )
+        .await;
+        let agent = kanban_mcp_tool(
+            state.clone(),
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{{"name":"kanban_create","arguments":{{"kanban_id":"{project_id}","cards":[{{"title":"Agent card"}}]}}}}}}"#
+            ),
+        )
+        .await;
+        let agent_id = agent["cards"][0]["id"].as_str().unwrap();
+        kanban_mcp_tool(
+            state.clone(),
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{{"name":"kanban_edit","arguments":{{"cards":[{{"id":"{agent_id}","title":"Agent moved","status":"done"}}]}}}}}}"#
+            ),
+        )
+        .await;
+        let history = kanban_response_json(
+            list_kanban_history(
+                State(state.clone()),
+                AxumPath(project_id.to_string()),
+                Query(KanbanHistoryQuery {
+                    before_seq: None,
+                    after_seq: None,
+                    at: None,
+                    limit: Some(10),
+                }),
+            )
+            .await,
+        )
+        .await;
+        let events = history["events"].as_array().unwrap();
+        assert_eq!(events.len(), 5);
+        assert!(events.windows(2).all(|pair| pair[0]["seq"].as_i64() > pair[1]["seq"].as_i64()));
+        assert_eq!(events[0]["title"], "Agent moved");
+        assert_eq!(events[0]["status"], "done");
+        assert_eq!(events[0]["source"], "Agent");
+        assert_eq!(events[1]["title"], "Agent card");
+        assert_eq!(events[1]["source"], "Agent");
+        assert!(events[2].get("source").is_none());
+        assert_eq!(events[2]["title"], "API card");
+        assert!(events[3].get("source").is_none());
+        assert!(events[4].get("source").is_none());
+        assert_eq!(events[4]["title"], "API card");
+        assert_eq!(history["has_older"], false);
+        let page = kanban_response_json(
+            list_kanban_history(
+                State(state.clone()),
+                AxumPath(project_id.to_string()),
+                Query(KanbanHistoryQuery {
+                    before_seq: events[0]["seq"].as_i64(),
+                    after_seq: None,
+                    at: None,
+                    limit: Some(2),
+                }),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(page["events"].as_array().unwrap().len(), 2);
+        assert_eq!(page["has_older"], true);
+        assert_eq!(page["has_newer"], true);
+        let conn = rusqlite::Connection::open(temp.path().join("yahu/kanban.db")).unwrap();
+        conn.execute("UPDATE events SET created_at = seq", []).unwrap();
+        let ranged = kanban_response_json(
+            list_kanban_history(
+                State(state.clone()),
+                AxumPath(project_id.to_string()),
+                Query(KanbanHistoryQuery {
+                    before_seq: None,
+                    after_seq: None,
+                    at: None,
+                    limit: Some(10),
+                }),
+            )
+            .await,
+        )
+        .await;
+        let jumped = kanban_response_json(
+            list_kanban_history(
+                State(state),
+                AxumPath(project_id.to_string()),
+                Query(KanbanHistoryQuery {
+                    before_seq: None,
+                    after_seq: None,
+                    at: ranged["oldest"].as_i64(),
+                    limit: Some(1),
+                }),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(jumped["events"][0]["created_at"], ranged["oldest"]);
+        assert_eq!(jumped["events"][0]["seq"], events.last().unwrap()["seq"]);
+    }

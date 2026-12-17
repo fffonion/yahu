@@ -536,6 +536,10 @@ fn app_router(state: Arc<AppState>) -> Router {
             post(reorder_kanban_column),
         )
         .route(
+            "/kanban/projects/{project_id}/history",
+            get(list_kanban_history),
+        )
+        .route(
             "/kanban/cards/{card_id}",
             patch(patch_kanban_card).delete(delete_kanban_card),
         )

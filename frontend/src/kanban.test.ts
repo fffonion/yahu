@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { applyKanbanDrop, kanbanAddTag, kanbanBoardTags, kanbanCardFace, kanbanCardKey, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, readKanbanSheetWidth, type KanbanColumns } from './kanban';
+import { applyKanbanDrop, kanbanAddTag, kanbanBoardTags, kanbanCardFace, kanbanCardKey, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanHistoryRatio, kanbanHistoryShowsAgent, kanbanHistoryTimeAt, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, readKanbanSheetWidth, type KanbanColumns } from './kanban';
 
 describe('kanban board', () => {
   test('labels escalated without the misspelling', () => {
@@ -131,5 +131,15 @@ describe('kanban board', () => {
     expect(kanbanTagTone('Alpha')).toBeLessThan(8);
     expect(kanbanAddTag(['alpha'], 'beta, alpha')).toEqual(['alpha', 'beta']);
     expect(kanbanRemoveTag(['alpha', 'beta'], 'alpha')).toEqual(['beta']);
+  });
+
+  test('history jumps from the top of the rail and only marks Agent', () => {
+    expect(kanbanHistoryTimeAt(100, 500, 0)).toBe(500);
+    expect(kanbanHistoryTimeAt(100, 500, 1)).toBe(100);
+    expect(kanbanHistoryTimeAt(100, 500, 0.25)).toBe(400);
+    expect(kanbanHistoryRatio(100, 500, 400)).toBeCloseTo(0.25);
+    expect(kanbanHistoryShowsAgent('Agent')).toBe(true);
+    expect(kanbanHistoryShowsAgent(undefined)).toBe(false);
+    expect(kanbanHistoryShowsAgent('api')).toBe(false);
   });
 });
