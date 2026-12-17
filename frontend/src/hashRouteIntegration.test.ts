@@ -60,6 +60,8 @@ describe('hash route integration', () => {
     const source = app();
     expect(source).toContain("setSidebarCollapsed(route.mode === 'images' || route.mode === 'memory' || route.mode === 'insights' || route.mode === 'usage' || route.mode === 'terminal' || route.mode === 'settings')");
     expect(source).toContain("setSidebarCollapsed(collapse || next === 'memory' || next === 'insights' || next === 'terminal' || next === 'settings')");
-    expect(source).toContain("<KanbanSidebar setStatus={setStatus} closeMobileSidebar={closeMobileSidebar} requestConfirm={requestConfirm} />");
+    expect(source).toContain('<KanbanSidebar setStatus={setStatus} closeMobileSidebar={closeMobileSidebar} requestConfirm={requestConfirm} routeProjectId={kanbanProjectId} onProjectRoute={adoptKanbanRoute} />');
+    const rail = source.slice(source.indexOf('className="rail"'), source.indexOf('left-body'));
+    expect([...rail.matchAll(/nav-(\w+)/g)].map((match) => match[1])).toEqual(['chat', 'kanban', 'cron', 'insights', 'usage', 'skills', 'memory', 'images', 'workspace', 'terminal', 'settings']);
   });
 });

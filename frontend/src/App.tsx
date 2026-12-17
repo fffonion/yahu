@@ -17,8 +17,8 @@ import { startVisiblePolling } from './visiblePolling';
 import { sessionDisplayTitle, sessionHeaderTimes } from './sessionTime';
 import { latestSessionPreviewFromMessages, sessionPreviewForDisplay } from './sessionPreview';
 import { highlightSourceText } from './syntaxHighlight';
-import { buildHashRoute, getCurrentHashRoute, pushHashRoute, type HashRoute } from './hashRoute';
-import { KanbanPanel, KanbanSidebar } from './KanbanPanel';
+import { buildHashRoute, getCurrentHashRoute, pushHashRoute, replaceHashRoute, type HashRoute } from './hashRoute';
+import { currentKanbanProjectId, KanbanPanel, KanbanSidebar } from './KanbanPanel';
 import { formatHexDump } from './hexViewer';
 import { areaPath, chartPoint, chartTooltipAlignment, chartTooltipLabel, chartTooltipPlacement, chartYAxisTicks, emptyTotals, finalizeTotals, fmtCompactAxisTick, fmtMoney, fmtPercent, fmtTokens, formatMetricValue, linePath, metricLabels, metricValue, modelChartBuckets, modelDailyMetricValues, modelHourlyMetricValues, modelPeriodTotals, periodSlice, periodSources, stackedAreaPath, usageModelLabel, type UsageDay, type UsageHour, type UsageInsights, type UsageMetric, type UsageModel, type UsageSource, type UsageTotals } from './insights';
 import { mergeTurnMetrics, normalizeChatMessage, readTurnMetrics } from './chatMessage';
@@ -560,6 +560,7 @@ function ContextWindowMeter({ usage }: { usage?: ContextWindowSnapshot }) {
 
 export default function App() {
   const [mode, setMode] = useState<Mode>(initialRoute.mode || 'chat');
+  const [kanbanProjectId, setKanbanProjectId] = useState(initialRoute.mode === 'kanban' ? initialRoute.projectId || '' : '');
   const [lang, setLangState] = useState<Lang>(initLang);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => readSidebarCollapsed(initialRoute.mode === 'images' || initialRoute.mode === 'memory' || initialRoute.mode === 'insights' || initialRoute.mode === 'usage' || initialRoute.mode === 'terminal' || initialRoute.mode === 'settings'));
   const [sidebarWidth, setSidebarWidth] = useState(() => readSidebarWidth(localStorage.getItem(SIDEBAR_WIDTH_KEY)));
@@ -795,6 +796,12 @@ export default function App() {
   const writeHashRoute = useCallback((route: HashRoute) => {
     pushHashRoute(window.history, window.location.hash, route);
   }, []);
+  const adoptKanbanRoute = useCallback((id: string, replace = false) => {
+    setKanbanProjectId(id);
+    const route = { mode: 'kanban' as const, projectId: id || undefined };
+    if (replace) replaceHashRoute(window.history, window.location.hash, route);
+    else writeHashRoute(route);
+  }, [writeHashRoute]);
   const cacheMessageWindow = useCallback((sessionId: string, entry: SessionMessageCache) => {
     if (!sessionId || sessionId === DRAFT_SESSION_ID) return;
     const cache = sessionMessageCacheRef.current;
@@ -874,6 +881,8 @@ export default function App() {
     if (route.mode === 'images') setInitialImageFilename(route.imageFilename || '');
     if (route.mode === 'workspace') setWorkspaceRouteTarget({ workspaceKind: route.workspaceKind ?? 'folder', workspacePath: route.workspacePath || '' });
     if (route.mode === 'terminal') { setTerminalMounted(true); setTerminalCwd(route.cwd || ''); }
+    if (route.mode === 'kanban' && route.projectId) setKanbanProjectId(route.projectId);
+    if (route.mode === 'kanban' && !route.projectId && currentKanbanProjectId()) replaceHashRoute(window.history, window.location.hash, { mode: 'kanban', projectId: currentKanbanProjectId() });
   }, [clearSelectedSkill, clearWorkspaceScope, switchActiveSession]);
   useEffect(() => {
     let clearRouteEventFrame = 0;
@@ -2711,7 +2720,9 @@ export default function App() {
     setMode(next);
     setSidebarCollapsed(collapse || next === 'memory' || next === 'insights' || next === 'terminal' || next === 'settings');
     setMobileSidebarOpen(false);
-    const route: HashRoute = next === 'terminal' ? { mode: 'terminal', cwd: terminalCwd || undefined } : { mode: next } as HashRoute;
+    const projectId = next === 'kanban' ? currentKanbanProjectId() || kanbanProjectId || undefined : undefined;
+    if (next === 'kanban') setKanbanProjectId(projectId || '');
+    const route: HashRoute = next === 'terminal' ? { mode: 'terminal', cwd: terminalCwd || undefined } : next === 'kanban' ? { mode: 'kanban', projectId } : { mode: next } as HashRoute;
     writeHashRoute(route);
   };
   const navigateMobileMode = (next: MobileNavMode) => {
@@ -2732,20 +2743,19 @@ export default function App() {
         <div className="rail">
           <button className="rail-btn muted" onClick={() => setSidebarCollapsed((v) => !v)} title={sidebarCollapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar')}>{sidebarCollapsed ? <ChevronRight /> : <ChevronLeft />}</button>
           <button className={`rail-btn nav-chat ${mode === 'chat' ? 'active' : ''}`} onClick={() => setNavMode('chat')} title={t('nav.chat')}><MessageSquare /></button>
+          <button className={`rail-btn nav-kanban ${mode === 'kanban' ? 'active' : ''}`} onClick={() => setNavMode('kanban')} title={t('nav.kanban')}><Columns3 /></button>
           <button className={`rail-btn nav-cron ${mode === 'cron' ? 'active' : ''}`} onClick={() => setNavMode('cron')} title={t('nav.cron')}><CalendarClock /></button>
-          <button className={`rail-btn nav-memory ${mode === 'memory' ? 'active' : ''}`} onClick={() => setNavMode('memory')} title={t('nav.memory')}><Brain /></button>
           <button className={`rail-btn nav-insights ${mode === 'insights' ? 'active' : ''}`} onClick={() => setNavMode('insights', true)} title={t('nav.insights')}><LineChart /></button>
           <button className={`rail-btn nav-usage ${mode === 'usage' ? 'active' : ''}`} onClick={() => setNavMode('usage', true)} title={t('nav.usage')}><ChartNoAxesColumnIncreasing /></button>
-
           <button className={`rail-btn nav-skills ${mode === 'skills' ? 'active' : ''}`} onClick={() => setNavMode('skills')} title={t('nav.skills')}><Puzzle /></button>
+          <button className={`rail-btn nav-memory ${mode === 'memory' ? 'active' : ''}`} onClick={() => setNavMode('memory')} title={t('nav.memory')}><Brain /></button>
           <button className={`rail-btn nav-images ${mode === 'images' ? 'active' : ''}`} onClick={() => setNavMode('images', true)} title={t('nav.images')}><ImageIcon /></button>
           <button className={`rail-btn nav-workspace ${mode === 'workspace' ? 'active' : ''}`} onClick={() => { setNavMode('workspace'); loadWorkspace(workspacePath); }} title={t('nav.workspace')}><Folder /></button>
           <button className={`rail-btn nav-terminal ${mode === 'terminal' ? 'active' : ''}`} onClick={() => setNavMode('terminal', true)} title={t('nav.terminal')}><Terminal /></button>
-          <button className={`rail-btn nav-kanban ${mode === 'kanban' ? 'active' : ''}`} onClick={() => setNavMode('kanban')} title={t('nav.kanban')}><Columns3 /></button>
           <button className={`rail-btn nav-settings ${mode === 'settings' ? 'active' : ''}`} onClick={() => setNavMode('settings')} title={t('nav.settings')}><Settings /></button>
         </div>
         {!sidebarCollapsed && <div className="left-body">
-          {mode === 'chat' ? <ChatSidebar filter={filter} setFilter={setFilter} hideCronSessions={hideCronSessions} setHideCronSessions={(value: boolean) => setHideCronSessions(value)} startDraftSession={startDraftSession} pinnedSessions={filteredSessions.pinned} normalSessions={filteredSessions.normal} activeSessionId={activeSessionId} setActiveSessionId={switchActiveSession} writeHashRoute={writeHashRoute} closeMobileSidebar={closeMobileSidebar} pinnedIds={pinnedIds} togglePin={togglePin} reorderPinned={reorderPinned} openSessionMenu={openSessionMenu} openSessionMenuAt={openSessionMenuAt} /> : mode === 'kanban' ? <KanbanSidebar setStatus={setStatus} closeMobileSidebar={closeMobileSidebar} requestConfirm={requestConfirm} /> : mode === 'cron' ? <CronSidebar jobs={cronJobs} editingId={cronEditingId} beginCronEdit={beginCronEdit} resetCronForm={resetCronForm} writeHashRoute={writeHashRoute} closeMobileSidebar={closeMobileSidebar} /> : mode === 'workspace' ? <WorkspaceSidebar repo={workspaceRepo} selectedPath={workspaceSelectedPath} rootEntries={workspaceTree[''] || workspaceEntries} workspaceTree={workspaceTree} expandedWorkspacePaths={expandedWorkspacePaths} toggleWorkspaceFolder={toggleWorkspaceFolder} openWorkspaceEntry={openWorkspaceEntry} downloadEntry={downloadEntry} openWorkspaceMenu={openWorkspaceMenu} closeMobileSidebar={closeMobileSidebar} /> : mode === 'skills' ? <SkillsSidebar skills={skillList} activeSkillName={selectedSkillName} selectSkill={selectSkill} toggleSkillEnabled={toggleSkillEnabled} openSkillMenu={openSkillMenu} filter={skillFilter} setFilter={setSkillFilter} expandedCats={expandedSkillCats} setExpandedCats={setExpandedSkillCats} closeMobileSidebar={closeMobileSidebar} /> : (mode === 'memory' || mode === 'settings') ? null : <ModeSidebar mode={mode} />}
+          {mode === 'chat' ? <ChatSidebar filter={filter} setFilter={setFilter} hideCronSessions={hideCronSessions} setHideCronSessions={(value: boolean) => setHideCronSessions(value)} startDraftSession={startDraftSession} pinnedSessions={filteredSessions.pinned} normalSessions={filteredSessions.normal} activeSessionId={activeSessionId} setActiveSessionId={switchActiveSession} writeHashRoute={writeHashRoute} closeMobileSidebar={closeMobileSidebar} pinnedIds={pinnedIds} togglePin={togglePin} reorderPinned={reorderPinned} openSessionMenu={openSessionMenu} openSessionMenuAt={openSessionMenuAt} /> : mode === 'kanban' ? <KanbanSidebar setStatus={setStatus} closeMobileSidebar={closeMobileSidebar} requestConfirm={requestConfirm} routeProjectId={kanbanProjectId} onProjectRoute={adoptKanbanRoute} /> : mode === 'cron' ? <CronSidebar jobs={cronJobs} editingId={cronEditingId} beginCronEdit={beginCronEdit} resetCronForm={resetCronForm} writeHashRoute={writeHashRoute} closeMobileSidebar={closeMobileSidebar} /> : mode === 'workspace' ? <WorkspaceSidebar repo={workspaceRepo} selectedPath={workspaceSelectedPath} rootEntries={workspaceTree[''] || workspaceEntries} workspaceTree={workspaceTree} expandedWorkspacePaths={expandedWorkspacePaths} toggleWorkspaceFolder={toggleWorkspaceFolder} openWorkspaceEntry={openWorkspaceEntry} downloadEntry={downloadEntry} openWorkspaceMenu={openWorkspaceMenu} closeMobileSidebar={closeMobileSidebar} /> : mode === 'skills' ? <SkillsSidebar skills={skillList} activeSkillName={selectedSkillName} selectSkill={selectSkill} toggleSkillEnabled={toggleSkillEnabled} openSkillMenu={openSkillMenu} filter={skillFilter} setFilter={setSkillFilter} expandedCats={expandedSkillCats} setExpandedCats={setExpandedSkillCats} closeMobileSidebar={closeMobileSidebar} /> : (mode === 'memory' || mode === 'settings') ? null : <ModeSidebar mode={mode} />}
         </div>}
         {!sidebarCollapsed && <ThemeCard theme={theme} setTheme={setTheme} />}
       </aside>

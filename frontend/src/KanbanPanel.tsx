@@ -77,10 +77,21 @@ function columnRects() {
   });
 }
 
-export function KanbanSidebar({ setStatus, closeMobileSidebar, requestConfirm }: { setStatus: (value: string) => void; closeMobileSidebar: () => void; requestConfirm: (title: string, message: string, danger?: boolean) => Promise<boolean> }) {
+export function currentKanbanProjectId() {
+  return selection.projectId;
+}
+
+export function KanbanSidebar({ setStatus, closeMobileSidebar, requestConfirm, routeProjectId = '', onProjectRoute }: { setStatus: (value: string) => void; closeMobileSidebar: () => void; requestConfirm: (title: string, message: string, danger?: boolean) => Promise<boolean>; routeProjectId?: string; onProjectRoute: (id: string, replace?: boolean) => void }) {
   const { projects, projectId } = useKanbanSelection();
   const [projectMenu, setProjectMenu] = useState<{ x: number; y: number; id: string } | null>(null);
-  useEffect(() => { loadKanbanProjects().catch(err => setStatus(err.message)); }, [setStatus]);
+  useEffect(() => {
+    let cancelled = false;
+    loadKanbanProjects(routeProjectId).then(() => {
+      if (cancelled) return;
+      if (selection.projectId && selection.projectId !== routeProjectId) onProjectRoute(selection.projectId, true);
+    }).catch(err => setStatus(err.message));
+    return () => { cancelled = true; };
+  }, [onProjectRoute, routeProjectId, setStatus]);
   useEffect(() => {
     if (!projectMenu) return;
     const close = (event: Event) => {
@@ -96,6 +107,7 @@ export function KanbanSidebar({ setStatus, closeMobileSidebar, requestConfirm }:
     if (!await requestConfirm(t('kanban.deleteProject'), t('kanban.deleteProjectConfirm'), true)) return;
     await kanbanJson(`/kanban/projects/${id}`, { method: 'DELETE' });
     await loadKanbanProjects();
+    if (selection.projectId) onProjectRoute(selection.projectId, true);
   };
   return <>
     <div className="cron-sidebar-head">
@@ -105,12 +117,12 @@ export function KanbanSidebar({ setStatus, closeMobileSidebar, requestConfirm }:
         if (!name) return;
         kanbanJson('/kanban/projects', { method: 'POST', body: JSON.stringify({ name }) }).then(body => {
           const created = kanbanCreatedProject(body);
-          return created.reload ? loadKanbanProjects(created.id) : undefined;
+          return created.reload ? loadKanbanProjects(created.id).then(() => onProjectRoute(created.id)) : undefined;
         }).then(() => closeMobileSidebar()).catch(err => setStatus(err.message));
       }}><Plus size={16} /></button>
     </div>
     <div className="cron-sidebar-list" aria-label={t('kanban.project')}>
-      {projects.map(project => <button type="button" key={project.id} className={`cron-sidebar-row kanban-project-row ${project.id === projectId ? 'active' : ''}`} onClick={() => { publishSelection({ projects, projectId: project.id }); closeMobileSidebar(); }} onContextMenu={event => { event.preventDefault(); setProjectMenu({ x: event.clientX, y: event.clientY, id: project.id }); }}>
+      {projects.map(project => <button type="button" key={project.id} className={`cron-sidebar-row kanban-project-row ${project.id === projectId ? 'active' : ''}`} onClick={() => { publishSelection({ projects, projectId: project.id }); onProjectRoute(project.id); closeMobileSidebar(); }} onContextMenu={event => { event.preventDefault(); setProjectMenu({ x: event.clientX, y: event.clientY, id: project.id }); }}>
         <Columns3 className="kanban-project-icon" size={16} />
         <span className="session-text"><span className="session-title">{project.name}</span><span className="session-preview kanban-project-counts"><span className="kanban-count-pair"><i className="kanban-count-dot" data-status="todo" /><b>{project.todo ?? 0}</b></span><span className="kanban-count-pair"><i className={`kanban-count-dot${(project.in_progress ?? 0) > 0 ? ' is-live' : ''}`} data-status="in_progress" /><b>{project.in_progress ?? 0}</b></span><span className="kanban-count-pair"><i className="kanban-count-dot" data-status="in_review" /><b>{project.in_review ?? 0}</b></span></span></span>
       </button>)}

@@ -1,15 +1,21 @@
 import { describe, expect, test } from 'bun:test';
-import { buildHashRoute, parseHashRoute, pushHashRoute } from './hashRoute';
+import { buildHashRoute, parseHashRoute, pushHashRoute, replaceHashRoute } from './hashRoute';
 
 describe('hash route helpers', () => {
   test('pushes a changed route into browser history and skips the current route', () => {
     const calls: Array<{ state: unknown; url: string | URL | null | undefined }> = [];
-    const history = { pushState: (state: unknown, _unused: string, url?: string | URL | null) => calls.push({ state, url }) };
+    const replaced: Array<{ state: unknown; url: string | URL | null | undefined }> = [];
+    const history = {
+      pushState: (state: unknown, _unused: string, url?: string | URL | null) => calls.push({ state, url }),
+      replaceState: (state: unknown, _unused: string, url?: string | URL | null) => replaced.push({ state, url }),
+    };
     const route = { mode: 'chat', sessionId: 'session-123' } as const;
 
     expect(pushHashRoute(history, '#/chat', route)).toBe(true);
     expect(calls).toEqual([{ state: { yahuRoute: route }, url: '#/chat/session-123' }]);
     expect(pushHashRoute(history, '#/chat/session-123', route)).toBe(false);
+    expect(replaceHashRoute(history, '#/kanban', { mode: 'kanban', projectId: '123456' })).toBe(true);
+    expect(replaced).toEqual([{ state: { yahuRoute: { mode: 'kanban', projectId: '123456' } }, url: '#/kanban/123456' }]);
     expect(calls).toHaveLength(1);
   });
 
@@ -53,6 +59,8 @@ describe('hash route helpers', () => {
     expect(buildHashRoute({ mode: 'terminal', cwd: 'src/backend' })).toBe('#/terminal/src%2Fbackend');
     expect(buildHashRoute({ mode: 'settings' })).toBe('#/settings');
     expect(parseHashRoute('#/kanban')).toEqual({ mode: 'kanban' });
+    expect(parseHashRoute('#/kanban/123456')).toEqual({ mode: 'kanban', projectId: '123456' });
     expect(buildHashRoute({ mode: 'kanban' })).toBe('#/kanban');
+    expect(buildHashRoute({ mode: 'kanban', projectId: '123456' })).toBe('#/kanban/123456');
   });
 });

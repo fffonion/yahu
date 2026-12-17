@@ -9,7 +9,7 @@ export type HashRoute =
   | { mode: 'memory' }
   | { mode: 'terminal'; cwd?: string }
   | { mode: 'settings' }
-  | { mode: 'kanban' };
+  | { mode: 'kanban'; projectId?: string };
 
 const decodePart = (value = '') => {
   try { return decodeURIComponent(value); }
@@ -37,7 +37,7 @@ export function parseHashRoute(hash: string): HashRoute {
     return { mode: 'skills' };
   }
   if (mode === 'settings') return { mode: 'settings' };
-  if (mode === 'kanban') return { mode: 'kanban' };
+  if (mode === 'kanban') return { mode: 'kanban', projectId: kind ? decodePart(kind) : undefined };
   return { mode: 'chat' };
 }
 
@@ -55,14 +55,23 @@ export function buildHashRoute(route: HashRoute): string {
   }
   if (route.mode === 'skills') return route.skillName ? `#/skills/${encodePart(route.skillName)}` : '#/skills';
   if (route.mode === 'terminal') return route.cwd ? `#/terminal/${encodePart(route.cwd)}` : '#/terminal';
+  if (route.mode === 'kanban') return route.projectId ? `#/kanban/${encodePart(route.projectId)}` : '#/kanban';
   return `#/${route.mode}`;
 }
 
-type PushStateHistory = Pick<History, 'pushState'>;
+type HashHistory = Pick<History, 'pushState' | 'replaceState'>;
 
-export function pushHashRoute(history: PushStateHistory, currentHash: string, route: HashRoute): boolean {
+export function pushHashRoute(history: HashHistory, currentHash: string, route: HashRoute): boolean {
+  return writeHash(history, 'pushState', currentHash, route);
+}
+
+export function replaceHashRoute(history: HashHistory, currentHash: string, route: HashRoute): boolean {
+  return writeHash(history, 'replaceState', currentHash, route);
+}
+
+function writeHash(history: HashHistory, method: 'pushState' | 'replaceState', currentHash: string, route: HashRoute) {
   const nextHash = buildHashRoute(route);
   if (currentHash === nextHash) return false;
-  history.pushState({ yahuRoute: route }, '', nextHash);
+  history[method]({ yahuRoute: route }, '', nextHash);
   return true;
 }
