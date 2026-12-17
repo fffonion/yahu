@@ -34,7 +34,8 @@ fn kanban_open(home: &Path) -> Result<rusqlite::Connection, String> {
             position INTEGER NOT NULL,
             created_at INTEGER NOT NULL,
             updated_at INTEGER NOT NULL,
-            sa_id TEXT
+            sa_id TEXT,
+            priority INTEGER NOT NULL DEFAULT 0
         );
         CREATE INDEX IF NOT EXISTS cards_project_status_position
             ON cards(project_id, status, position);
@@ -53,6 +54,7 @@ fn kanban_open(home: &Path) -> Result<rusqlite::Connection, String> {
     )
     .map_err(|err| err.to_string())?;
     kanban_ensure_sa_id_column(&conn)?;
+    kanban_ensure_priority_column(&conn)?;
     Ok(conn)
 }
 
@@ -70,6 +72,26 @@ fn kanban_ensure_sa_id_column(conn: &rusqlite::Connection) -> Result<(), String>
     }
     conn.execute("ALTER TABLE cards ADD COLUMN sa_id TEXT", [])
         .map_err(|err| err.to_string())?;
+    Ok(())
+}
+
+fn kanban_ensure_priority_column(conn: &rusqlite::Connection) -> Result<(), String> {
+    let mut stmt = conn
+        .prepare("PRAGMA table_info(cards)")
+        .map_err(|err| err.to_string())?;
+    let names = stmt
+        .query_map([], |row| row.get::<_, String>(1))
+        .map_err(|err| err.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| err.to_string())?;
+    if names.iter().any(|name| name == "priority") {
+        return Ok(());
+    }
+    conn.execute(
+        "ALTER TABLE cards ADD COLUMN priority INTEGER NOT NULL DEFAULT 0",
+        [],
+    )
+    .map_err(|err| err.to_string())?;
     Ok(())
 }
 
@@ -172,6 +194,12 @@ fn kanban_normalize_body(value: &str) -> Result<String, String> {
     Ok(value.to_string())
 }
 
+fn kanban_normalize_priority(value: &serde_json::Value) -> Result<i64, String> {
+    value
+        .as_i64()
+        .ok_or_else(|| "invalid priority".to_string())
+}
+
 fn kanban_create_card(
     home: &Path,
     project_id: &str,
@@ -180,6 +208,7 @@ fn kanban_create_card(
     status: &str,
     tags: &[String],
     sa_id: Option<&str>,
+    priority: i64,
 ) -> Result<serde_json::Value, String> {
     let created = kanban_create_cards(
         home,
@@ -190,6 +219,7 @@ fn kanban_create_card(
             status: status.to_string(),
             tags: tags.to_vec(),
             sa_id: sa_id.map(str::to_string),
+            priority,
         }],
         None,
     )?;
@@ -205,6 +235,7 @@ struct KanbanCardDraft {
     status: String,
     tags: Vec<String>,
     sa_id: Option<String>,
+    priority: i64,
 }
 
 fn kanban_create_cards(
@@ -235,8 +266,8 @@ fn kanban_create_cards(
         let tags_json = serde_json::to_string(&draft.tags).map_err(|err| err.to_string())?;
         tx.execute(
             "INSERT INTO cards (
-                id, project_id, title, body, tags_json, status, position, created_at, updated_at, sa_id
-            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, -1, ?7, ?7, ?8)",
+                id, project_id, title, body, tags_json, status, position, created_at, updated_at, sa_id, priority
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, -1, ?7, ?7, ?8, ?9)",
             rusqlite::params![
                 id,
                 project_id,
@@ -245,7 +276,8 @@ fn kanban_create_cards(
                 tags_json,
                 draft.status,
                 now,
-                draft.sa_id
+                draft.sa_id,
+                draft.priority
             ],
         )
         .map_err(|err| err.to_string())?;
@@ -262,6 +294,7 @@ fn kanban_create_cards(
             "tags": draft.tags,
             "status": draft.status,
             "position": position,
+            "priority": draft.priority,
             "created_at": now,
             "updated_at": now,
             "sa_id": draft.sa_id
@@ -282,8 +315,8 @@ fn kanban_get_project(home: &Path, project_id: &str) -> Result<serde_json::Value
         .map_err(|err| err.to_string())?;
     let mut stmt = conn
         .prepare(
-            "SELECT id, project_id, title, body, tags_json, status, position, created_at, updated_at, sa_id
-             FROM cards WHERE project_id = ?1 ORDER BY position, id",
+            "SELECT id, project_id, title, body, tags_json, status, position, created_at, updated_at, sa_id, priority
+             FROM cards WHERE project_id = ?1 ORDER BY priority, position, id",
         )
         .map_err(|err| err.to_string())?;
     let cards = stmt
@@ -299,7 +332,8 @@ fn kanban_get_project(home: &Path, project_id: &str) -> Result<serde_json::Value
                 "position": row.get::<_, i64>(6)?,
                 "created_at": row.get::<_, i64>(7)?,
                 "updated_at": row.get::<_, i64>(8)?,
-                "sa_id": row.get::<_, Option<String>>(9)?
+                "sa_id": row.get::<_, Option<String>>(9)?,
+                "priority": row.get::<_, i64>(10)?
             }))
         })
         .map_err(|err| err.to_string())?
@@ -414,9 +448,16 @@ async fn create_kanban_card(
         },
         None => Vec::new(),
     };
+    let priority = match body.get("priority") {
+        Some(value) => match kanban_normalize_priority(value) {
+            Ok(priority) => priority,
+            Err(message) => return json_error(StatusCode::BAD_REQUEST, &message),
+        },
+        None => 0,
+    };
     let home = state.hermes_home.clone();
     let result = tokio::task::spawn_blocking(move || {
-        kanban_create_card(&home, &project_id, &title, &card_body, &status, &tags, None)
+        kanban_create_card(&home, &project_id, &title, &card_body, &status, &tags, None, priority)
     })
     .await;
     kanban_json(result.unwrap_or_else(|_| Err("kanban task failed".to_string())))
@@ -475,16 +516,17 @@ fn kanban_patch_card(
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|err| err.to_string())?;
-    let (project_id, old_status, old_title, old_body, old_tags_json, old_position): (
+    let (project_id, old_status, old_title, old_body, old_tags_json, old_position, old_priority): (
         String,
         String,
         String,
         String,
         String,
         i64,
+        i64,
     ) = tx
         .query_row(
-            "SELECT project_id, status, title, body, tags_json, position FROM cards WHERE id = ?1",
+            "SELECT project_id, status, title, body, tags_json, position, priority FROM cards WHERE id = ?1",
             [card_id],
             |row| {
                 Ok((
@@ -494,6 +536,7 @@ fn kanban_patch_card(
                     row.get(3)?,
                     row.get(4)?,
                     row.get(5)?,
+                    row.get(6)?,
                 ))
             },
         )
@@ -565,6 +608,15 @@ fn kanban_patch_card(
             |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .map_err(|err| err.to_string())?;
+    let mut priority = old_priority;
+    if let Some(value) = body.get("priority") {
+        priority = kanban_normalize_priority(value)?;
+        tx.execute(
+            "UPDATE cards SET priority = ?1, updated_at = ?2 WHERE id = ?3",
+            rusqlite::params![priority, now_secs() as i64, card_id],
+        )
+        .map_err(|err| err.to_string())?;
+    }
     if let Some(ids) = body.get("ids") {
         kanban_apply_ids(&tx, &project_id, &current_status, ids)?;
     }
@@ -572,10 +624,12 @@ fn kanban_patch_card(
     let mut changed = current_status != old_status
         || title != old_title
         || card_body != old_body
-        || tags_json != old_tags_json;
+        || tags_json != old_tags_json
+        || priority != old_priority;
     if let Some(ids) = body.get("ids").and_then(|value| value.as_array())
         && let Some(index) = ids.iter().position(|value| value.as_str() == Some(card_id))
     {
+        priority = index as i64;
         changed |= index as i64 != old_position;
     }
     if changed {
@@ -587,7 +641,8 @@ fn kanban_patch_card(
         "project_id": project_id,
         "title": title,
         "body": card_body,
-        "tags": tags
+        "tags": tags,
+        "priority": priority
     }))
 }
 
@@ -710,7 +765,7 @@ fn kanban_apply_ids(
     }
     for (index, id) in ids.iter().enumerate() {
         tx.execute(
-            "UPDATE cards SET position = ?1 WHERE id = ?2 AND project_id = ?3 AND status = ?4",
+            "UPDATE cards SET position = ?1, priority = ?1 WHERE id = ?2 AND project_id = ?3 AND status = ?4",
             rusqlite::params![index as i64, id, project_id, status],
         )
         .map_err(|err| err.to_string())?;
@@ -779,7 +834,7 @@ fn kanban_reorder(
     }
     for (index, id) in ids.iter().enumerate() {
         tx.execute(
-            "UPDATE cards SET position = ?1 WHERE id = ?2 AND project_id = ?3 AND status = ?4",
+            "UPDATE cards SET position = ?1, priority = ?1 WHERE id = ?2 AND project_id = ?3 AND status = ?4",
             rusqlite::params![index as i64, id, project_id, status],
         )
         .map_err(|err| err.to_string())?;

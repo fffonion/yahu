@@ -1022,7 +1022,8 @@
                                         "body": {"type": "string", "description": "Replacement card details."},
                                         "tags": {"type": "array", "items": {"type": "string"}, "description": "Replacement tag list."},
                                         "status": {"type": "string", "description": "Needs sa_id for in_progress or in_review."},
-                                        "sa_id": {"type": "string", "description": "Delegation subagent id."}
+                                        "sa_id": {"type": "string", "description": "Delegation subagent id."},
+                                        "priority": {"type": "integer", "description": "Lower number appears first."}
                                     },
                                     "required": ["id"]
                                 }
@@ -1050,7 +1051,8 @@
                                         "body": {"type": "string", "description": "Card details."},
                                         "tags": {"type": "array", "items": {"type": "string"}, "description": "Card tags."},
                                         "status": {"type": "string", "enum": ["todo", "in_progress", "in_review", "done", "escalated", "cancelled"], "description": "Defaults to todo."},
-                                        "sa_id": {"type": "string", "description": "Required for in_progress or in_review."}
+                                        "sa_id": {"type": "string", "description": "Required for in_progress or in_review."},
+                                        "priority": {"type": "integer", "description": "Lower number appears first."}
                                     },
                                     "required": ["title"]
                                 }
@@ -1183,6 +1185,82 @@
         .await;
         assert_eq!(kanban_column_titles(&board, "todo"), vec!["first".to_string()]);
         assert_eq!(kanban_column_titles(&board, "in_review"), vec!["second".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn kanban_priority_orders_cards_inside_a_column() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(test_app_state(String::new(), temp.path()));
+        let project = kanban_response_json(
+            create_kanban_project(
+                State(state.clone()),
+                Json(serde_json::json!({"name": "Ordered"})),
+            )
+            .await,
+        )
+        .await;
+        let project_id = project["id"].as_str().unwrap();
+        let created = kanban_mcp_tool(
+            state.clone(),
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":41,"method":"tools/call","params":{{"name":"kanban_create","arguments":{{"kanban_id":"{project_id}","cards":[{{"title":"later","priority":2}},{{"title":"sooner","priority":-1}}]}}}}}}"#
+            ),
+        )
+        .await;
+        assert_eq!(created["cards"][0]["priority"], 2);
+        assert_eq!(created["cards"][1]["priority"], -1);
+        let later_id = created["cards"][0]["id"].as_str().unwrap();
+        let sooner_id = created["cards"][1]["id"].as_str().unwrap();
+        let listed = kanban_mcp_tool(
+            state.clone(),
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":42,"method":"tools/call","params":{{"name":"kanban_list","arguments":{{"kanban_id":"{project_id}","statuses":["todo"]}}}}}}"#
+            ),
+        )
+        .await;
+        let titles: Vec<_> = listed["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|card| card["title"].as_str().unwrap())
+            .collect();
+        assert_eq!(titles, vec!["sooner", "later"]);
+        assert_eq!(listed["cards"][0]["priority"], -1);
+        assert_eq!(listed["cards"][1]["priority"], 2);
+        assert!(listed["cards"][0].get("position").is_none());
+        let read = kanban_mcp_tool(
+            state.clone(),
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":43,"method":"tools/call","params":{{"name":"kanban_read","arguments":{{"ids":["{later_id}","{sooner_id}"]}}}}}}"#
+            ),
+        )
+        .await;
+        assert_eq!(read["cards"][0]["priority"], 2);
+        assert_eq!(read["cards"][1]["priority"], -1);
+        let edited = kanban_mcp_tool(
+            state.clone(),
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":44,"method":"tools/call","params":{{"name":"kanban_edit","arguments":{{"cards":[{{"id":"{later_id}","priority":-3}}]}}}}}}"#
+            ),
+        )
+        .await;
+        assert_eq!(edited["cards"][0]["priority"], -3);
+        let board = kanban_response_json(
+            get_kanban_project(State(state.clone()), AxumPath(project_id.to_string())).await,
+        )
+        .await;
+        assert_eq!(
+            kanban_column_titles(&board, "todo"),
+            vec!["later".to_string(), "sooner".to_string()]
+        );
+        let rejected = kanban_mcp_rpc(
+            state,
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":45,"method":"tools/call","params":{{"name":"kanban_edit","arguments":{{"cards":[{{"id":"{sooner_id}","priority":"high"}}]}}}}}}"#
+            ),
+        )
+        .await;
+        assert_eq!(rejected["error"]["message"], "invalid priority");
     }
 
     #[tokio::test]
