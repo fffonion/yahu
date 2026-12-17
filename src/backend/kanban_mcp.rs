@@ -489,7 +489,7 @@ fn kanban_mcp_tools() -> serde_json::Value {
         },
         {
             "name": "kanban_edit",
-            "description": "Update cards. in_progress or in_review needs sa_id.",
+            "description": "Update cards by id. New cards use create.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -497,19 +497,24 @@ fn kanban_mcp_tools() -> serde_json::Value {
                         "type": "array",
                         "minItems": 1,
                         "maxItems": 50,
-                        "description": "Card updates to apply.",
+                        "description": "Updates for existing cards. Each needs id.",
                         "items": {
                             "type": "object",
                             "properties": {
-                                "id": {"type": "string", "description": "Card identifier."},
-                                "title": {"type": "string", "description": "Replacement card title."},
-                                "body": {"type": "string", "description": "Replacement card details."},
-                                "tags": {"type": "array", "items": {"type": "string"}, "description": "Replacement tag list."},
-                                "status": {"type": "string", "description": "Needs sa_id for in_progress or in_review."},
-                                "sa_id": {"type": "string", "description": "Delegation subagent id."},
-                                "priority": {"type": "integer", "description": "Lower number appears first."}
+                                "id": {"type": "string", "description": "Required existing card id."},
+                                "title": {"type": "string", "minLength": 1, "maxLength": 200, "description": "Optional. Max 200 characters."},
+                                "body": {"type": "string", "maxLength": 20000, "description": "Optional. Max 20000 characters."},
+                                "tags": {"type": "array", "maxItems": 12, "items": {"type": "string", "minLength": 1, "maxLength": 32}, "description": "Max 12 tags. Each max 32."},
+                                "status": {"type": "string", "enum": ["todo", "in_progress", "in_review", "done", "escalated", "cancelled"], "description": "in_progress or in_review requires sa_id."},
+                                "sa_id": {"type": "string", "minLength": 1, "maxLength": 200, "description": "Required for in_progress or in_review."},
+                                "priority": {"type": "integer", "description": "Integer. Lower number appears first."}
                             },
-                            "required": ["id"]
+                            "required": ["id"],
+                            "if": {
+                                "properties": {"status": {"enum": ["in_progress", "in_review"]}},
+                                "required": ["status"]
+                            },
+                            "then": {"required": ["sa_id"]}
                         }
                     }
                 },
@@ -531,14 +536,19 @@ fn kanban_mcp_tools() -> serde_json::Value {
                         "items": {
                             "type": "object",
                             "properties": {
-                                "title": {"type": "string", "description": "Required card title."},
-                                "body": {"type": "string", "description": "Card details."},
-                                "tags": {"type": "array", "items": {"type": "string"}, "description": "Card tags."},
-                                "status": {"type": "string", "enum": ["todo", "in_progress", "in_review", "done", "escalated", "cancelled"], "description": "Defaults to todo."},
-                                "sa_id": {"type": "string", "description": "Required for in_progress or in_review."},
-                                "priority": {"type": "integer", "description": "Lower number appears first."}
+                                "title": {"type": "string", "minLength": 1, "maxLength": 200, "description": "Required. Max 200 characters."},
+                                "body": {"type": "string", "maxLength": 20000, "description": "Max 20000 characters."},
+                                "tags": {"type": "array", "maxItems": 12, "items": {"type": "string", "minLength": 1, "maxLength": 32}, "description": "Max 12 tags. Each max 32."},
+                                "status": {"type": "string", "enum": ["todo", "in_progress", "in_review", "done", "escalated", "cancelled"], "description": "Defaults to todo. in_progress or in_review needs sa_id."},
+                                "sa_id": {"type": "string", "minLength": 1, "maxLength": 200, "description": "Required for in_progress or in_review."},
+                                "priority": {"type": "integer", "description": "Integer. Defaults to 0. Lower first."}
                             },
-                            "required": ["title"]
+                            "required": ["title"],
+                            "if": {
+                                "properties": {"status": {"enum": ["in_progress", "in_review"]}},
+                                "required": ["status"]
+                            },
+                            "then": {"required": ["sa_id"]}
                         }
                     }
                 },
