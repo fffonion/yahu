@@ -4,6 +4,7 @@ import {
   KANBAN_STATUSES,
   applyKanbanDrop,
   kanbanCardFace,
+  kanbanCardKey,
   kanbanColumnAtPointer,
   kanbanColumnsAfterPersist,
   kanbanCreatedProject,
@@ -98,11 +99,11 @@ export function KanbanPanel({ setStatus }: { setStatus: (value: string) => void 
     if (persisted.error) setStatus(persisted.error);
   };
 
-  return <main className="main-panel kanban-main" onPointerUp={onPointerUp}>
+  return <main className={`main-panel kanban-main${draft ? ' has-sheet' : ''}`} onPointerUp={onPointerUp}>
     <header className="chat-header header-no-drawer">
       <div><h1>{t('nav.kanban')}</h1><span>{t('kanban.summary')}</span></div>
       <div className="kanban-toolbar">
-        <select aria-label={t('kanban.project')} value={projectId} onChange={event => setProjectId(event.target.value)}>
+        <select className="kanban-project" aria-label={t('kanban.project')} value={projectId} onChange={event => setProjectId(event.target.value)}>
           {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
         </select>
         <button type="button" onClick={() => setDraft({ title: '', body: '', tags: '', status: 'todo' })}>{t('kanban.newCard')}</button>
@@ -116,31 +117,41 @@ export function KanbanPanel({ setStatus }: { setStatus: (value: string) => void 
         }}>{t('kanban.newProject')}</button>
       </div>
     </header>
-    <section className="kanban-board" aria-label={t('nav.kanban')}>
-      {KANBAN_STATUSES.map(status => <div key={status} className="kanban-column" data-status={status}>
-        <h2>{kanbanStatusLabel(status)}</h2>
-        {(columns[status] ?? []).map(card => {
-          const face = kanbanCardFace(card);
-          return <article key={card.id} className="kanban-card" data-card-id={card.id} onPointerDown={event => { dragOrigin.current = { x: event.clientX, y: event.clientY, moved: false }; setDragging(card.id); event.currentTarget.setPointerCapture(event.pointerId); }} onPointerMove={event => { if (kanbanDragMoved(dragOrigin.current, { x: event.clientX, y: event.clientY })) dragOrigin.current.moved = true; }} onClick={() => { if (!kanbanDragOpensEditor(dragOrigin.current.moved)) { dragOrigin.current.moved = false; return; } setDraft({ ...kanbanEditorDraft(card), id: card.id }); }}>
-            <strong>{face.title}</strong>
-            <div className="kanban-tags">{face.tags.map(tag => <span key={tag}>{tag}</span>)}</div>
-          </article>;
-        })}
-      </div>)}
-    </section>
-    {draft && <div className="dialog-backdrop" role="presentation" onMouseDown={event => { if (event.target === event.currentTarget) setDraft(null); }}>
-      <form className="dialog-card" role="dialog" aria-modal="true" aria-label={t('kanban.editor')} onSubmit={event => { event.preventDefault(); saveDraft().catch(err => setStatus(err.message)); }}>
+    <div className="kanban-stage">
+      <section className="kanban-board" aria-label={t('nav.kanban')}>
+        {KANBAN_STATUSES.map(status => <div key={status} className="kanban-column" data-status={status}>
+          <div className="kanban-column-head">
+            <span className="kanban-dot" data-status={status} />
+            <h2>{kanbanStatusLabel(status)}</h2>
+            <span className="kanban-count">{(columns[status] ?? []).length}</span>
+            <button type="button" className="kanban-add" aria-label={t('kanban.newCard')} onClick={() => setDraft({ title: '', body: '', tags: '', status })}>+</button>
+          </div>
+          {(columns[status] ?? []).map(card => {
+            const face = kanbanCardFace(card);
+            return <article key={card.id} className={dragging === card.id ? 'kanban-card is-dragging' : 'kanban-card'} data-card-id={card.id} onPointerDown={event => { dragOrigin.current = { x: event.clientX, y: event.clientY, moved: false }; setDragging(card.id); event.currentTarget.setPointerCapture(event.pointerId); }} onPointerMove={event => { if (kanbanDragMoved(dragOrigin.current, { x: event.clientX, y: event.clientY })) dragOrigin.current.moved = true; }} onClick={() => { if (!kanbanDragOpensEditor(dragOrigin.current.moved)) { dragOrigin.current.moved = false; return; } setDraft({ ...kanbanEditorDraft(card), id: card.id }); }}>
+              <span className="kanban-key">{kanbanCardKey(card.id)}</span>
+              <strong>{face.title}</strong>
+              {face.tags.length > 0 && <div className="kanban-tags">{face.tags.map(tag => <span key={tag}>{tag}</span>)}</div>}
+            </article>;
+          })}
+        </div>)}
+      </section>
+      {draft && <form className="kanban-sheet" role="dialog" aria-modal="true" aria-label={t('kanban.editor')} onSubmit={event => { event.preventDefault(); saveDraft().catch(err => setStatus(err.message)); }}>
+        <div className="kanban-sheet-head">
+          <strong>{draft.id ? kanbanCardKey(draft.id) : t('kanban.newCard')}</strong>
+          <button type="button" aria-label={t('dialog.cancel')} onClick={() => setDraft(null)}>×</button>
+        </div>
         <label><span>{t('kanban.field.title')}</span><input value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })} /></label>
         <label><span>{t('kanban.field.body')}</span><textarea value={draft.body} onChange={event => setDraft({ ...draft, body: event.target.value })} /></label>
         <label><span>{t('kanban.field.tags')}</span><input value={draft.tags} onChange={event => setDraft({ ...draft, tags: event.target.value })} /></label>
         <label><span>{t('kanban.field.status')}</span><select value={draft.status} onChange={event => setDraft({ ...draft, status: event.target.value as KanbanStatus })}>
           {KANBAN_STATUSES.map(status => <option key={status} value={status}>{kanbanStatusLabel(status)}</option>)}
         </select></label>
-        <div className="dialog-actions">
+        <div className="kanban-sheet-actions">
           <button type="button" onClick={() => setDraft(null)}>{t('dialog.cancel')}</button>
           <button type="submit">{t('dialog.save')}</button>
         </div>
-      </form>
-    </div>}
+      </form>}
+    </div>
   </main>;
 }

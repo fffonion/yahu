@@ -26,6 +26,11 @@ export function kanbanCardFace(card: KanbanCard) {
   return { title: card.title, tags: card.tags };
 }
 
+export function kanbanCardKey(id: string) {
+  const compact = id.replace(/[^a-zA-Z0-9]/g, '');
+  return compact.slice(-4).toUpperCase();
+}
+
 export type KanbanColumns = Partial<Record<KanbanStatus, KanbanCard[]>>;
 
 export function applyKanbanDrop(board: KanbanColumns, drop: { cardId: string; status: KanbanStatus; beforeId?: string | null }) {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { applyKanbanDrop, kanbanCardFace, kanbanColumnAtPointer, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanSelectedProject, kanbanStatusLabel, type KanbanColumns } from './kanban';
+import { applyKanbanDrop, kanbanCardFace, kanbanCardKey, kanbanColumnAtPointer, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanSelectedProject, kanbanStatusLabel, type KanbanColumns } from './kanban';
 
 describe('kanban board', () => {
   test('labels escalated without the misspelling', () => {
@@ -39,6 +39,8 @@ describe('kanban board', () => {
     const face = kanbanCardFace({ id: 'c1', title: 'Ship', body: 'secret', tags: ['alpha'], status: 'todo' });
     expect(face).toEqual({ title: 'Ship', tags: ['alpha'] });
     expect(face).not.toHaveProperty('body');
+    expect(kanbanCardKey('c1-secret')).toBe('CRET');
+    expect(kanbanCardKey('c1-secret')).not.toContain('secret');
   });
 
   test('pointer drop moves a card without a drag library', () => {
