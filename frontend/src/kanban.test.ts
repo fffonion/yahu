@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { applyKanbanDrop, kanbanCardFace, kanbanColumnAtPointer, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanSelectedProject, kanbanStatusLabel } from './kanban';
+import { applyKanbanDrop, kanbanCardFace, kanbanColumnAtPointer, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanSelectedProject, kanbanStatusLabel, type KanbanColumns } from './kanban';
 
 describe('kanban board', () => {
   test('labels escalated without the misspelling', () => {
@@ -31,8 +31,8 @@ describe('kanban board', () => {
       },
     };
     const event = { clientX: 480, clientY: 90, target: card };
-    expect(event.target.closest('[data-status]')?.dataset.status).toBe('todo');
-    expect(kanbanColumnAtPointer(event, (x, y) => (x === 480 && y === 90 ? destination : card))?.dataset.status).toBe('in_progress');
+    expect(event.target.closest('[data-status]')?.dataset?.status).toBe('todo');
+    expect(kanbanColumnAtPointer(event, (x, y) => (x === 480 && y === 90 ? destination : card))?.dataset?.status).toBe('in_progress');
   });
 
   test('board cards expose title and tags only', () => {
@@ -54,9 +54,9 @@ describe('kanban board', () => {
   });
 
   test('failed drop persist restores the previous columns', async () => {
-    const previous = {
-      todo: [{ id: 'a', title: 'A', body: '', tags: [], status: 'todo' as const }],
-      in_progress: [{ id: 'b', title: 'B', body: '', tags: [], status: 'in_progress' as const }],
+    const previous: KanbanColumns = {
+      todo: [{ id: 'a', title: 'A', body: '', tags: [], status: 'todo' }],
+      in_progress: [{ id: 'b', title: 'B', body: '', tags: [], status: 'in_progress' }],
     };
     const next = applyKanbanDrop(previous, { cardId: 'a', status: 'in_progress', beforeId: 'b' });
     const restored = await kanbanColumnsAfterPersist(previous, next, async () => {
