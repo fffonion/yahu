@@ -1006,3 +1006,223 @@ async fn get_kanban_project(
     let result = tokio::task::spawn_blocking(move || kanban_get_project(&home, &project_id)).await;
     kanban_json(result.unwrap_or_else(|_| Err("kanban task failed".to_string())))
 }
+
+async fn resolve_kanban_delegation(
+    State(state): State<Arc<AppState>>,
+    AxumPath(delegation_id): AxumPath<String>,
+) -> Response<Body> {
+    let result = kanban_resolve_delegation(&state, &delegation_id).await;
+    kanban_json(result)
+}
+
+fn kanban_delegation_token(value: &str) -> Result<String, String> {
+    let id = value.trim();
+    if id.is_empty() {
+        return Err("delegation id required".to_string());
+    }
+    if id.chars().count() > 128 {
+        return Err("delegation id too long".to_string());
+    }
+    if !id.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_' | '.' | ':')) {
+        return Err("delegation id invalid".to_string());
+    }
+    Ok(id.to_string())
+}
+
+struct KanbanApiSession {
+    id: String,
+    parent: String,
+    source: String,
+    ended_at: Option<f64>,
+}
+
+async fn kanban_resolve_delegation(state: &AppState, raw: &str) -> Result<serde_json::Value, String> {
+    let token = kanban_delegation_token(raw)?;
+    if let Some(link) = kanban_link_from_api(state, &token).await? {
+        return Ok(link);
+    }
+    if token.starts_with("deleg_")
+        && let Some(row) = kanban_delegation_record(state, &token).await?
+        && let Some(link) = kanban_link_from_delegation_record(state, &row).await?
+    {
+        return Ok(link);
+    }
+    Err("delegation not found".to_string())
+}
+
+async fn kanban_link_from_api(state: &AppState, session_id: &str) -> Result<Option<serde_json::Value>, String> {
+    let Some(start) = kanban_api_session(state, session_id).await? else {
+        return Ok(None);
+    };
+    let mut current = start;
+    let mut child = String::new();
+    let mut child_ended = None;
+    let mut seen = HashSet::new();
+    for _ in 0..8 {
+        if !seen.insert(current.id.clone()) {
+            break;
+        }
+        if current.source == "subagent" && child.is_empty() {
+            child = current.id.clone();
+            child_ended = current.ended_at;
+        }
+        if current.source != "subagent" || current.parent.is_empty() {
+            return Ok(Some(kanban_delegation_payload(current.id, child, child_ended)));
+        }
+        match kanban_api_session(state, &current.parent).await? {
+            Some(parent) => current = parent,
+            None => return Ok(Some(kanban_delegation_payload(current.parent, child, child_ended))),
+        }
+    }
+    Ok(Some(kanban_delegation_payload(current.id, child, child_ended)))
+}
+
+fn kanban_delegation_payload(session_id: String, child: String, child_ended: Option<f64>) -> serde_json::Value {
+    let child = if child == session_id { String::new() } else { child };
+    serde_json::json!({
+        "session_id": session_id,
+        "subagent_session_id": child,
+        "subagent_running": !child.is_empty() && child_ended.is_none(),
+    })
+}
+
+async fn kanban_api_session(state: &AppState, session_id: &str) -> Result<Option<KanbanApiSession>, String> {
+    if session_id.is_empty() {
+        return Ok(None);
+    }
+    let mut req = state.client.get(format!(
+        "{}/api/sessions/{}",
+        state.api_url.trim_end_matches('/'),
+        path_segment(session_id)
+    ));
+    if let Some(key) = &state.api_key
+        && !key.is_empty()
+    {
+        req = req.bearer_auth(key);
+    }
+    let resp = req.send().await.map_err(|err| err.to_string())?;
+    if resp.status() == StatusCode::NOT_FOUND || resp.status() == StatusCode::METHOD_NOT_ALLOWED {
+        return Ok(None);
+    }
+    if !resp.status().is_success() {
+        return Err(format!("session detail request failed: {}", resp.status()));
+    }
+    let body = resp.json::<serde_json::Value>().await.map_err(|err| err.to_string())?;
+    let session = body.get("session").unwrap_or(&body);
+    let id = session.get("id").and_then(|value| value.as_str()).unwrap_or(session_id).to_string();
+    let parent = session.get("parent_session_id").and_then(|value| value.as_str()).unwrap_or("").trim().to_string();
+    let source = session.get("source").and_then(|value| value.as_str()).unwrap_or("").trim().to_string();
+    let ended_at = session.get("ended_at").and_then(|value| value.as_f64()).filter(|value| *value > 0.0);
+    Ok(Some(KanbanApiSession { id, parent, source, ended_at }))
+}
+
+struct KanbanDelegationRecord {
+    parent: String,
+    origin_ui: String,
+    origin: String,
+    blob: String,
+}
+
+async fn kanban_delegation_record(state: &AppState, token: &str) -> Result<Option<KanbanDelegationRecord>, String> {
+    let home = state.hermes_home.clone();
+    let token = token.to_string();
+    tokio::task::spawn_blocking(move || kanban_delegation_record_blocking(&home, &token))
+        .await
+        .unwrap_or_else(|_| Err("kanban task failed".to_string()))
+}
+
+fn kanban_delegation_record_blocking(home: &Path, token: &str) -> Result<Option<KanbanDelegationRecord>, String> {
+    let db_path = home.join("state.db");
+    if !db_path.exists() {
+        return Ok(None);
+    }
+    let conn = rusqlite::Connection::open_with_flags(
+        db_path,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )
+    .map_err(|err| err.to_string())?;
+    conn.busy_timeout(Duration::from_secs(2)).ok();
+    if !sqlite_table_has_columns(&conn, "async_delegations", &["delegation_id"]).unwrap_or(false) {
+        return Ok(None);
+    }
+    let column = |name: &str| {
+        if sqlite_table_has_columns(&conn, "async_delegations", &[name]).unwrap_or(false) {
+            format!("COALESCE({name}, '')")
+        } else {
+            "''".to_string()
+        }
+    };
+    let sql = format!(
+        "SELECT {}, {}, {}, {} || {} FROM async_delegations WHERE delegation_id = ?1",
+        column("parent_session_id"),
+        column("origin_ui_session_id"),
+        column("origin_session_id"),
+        column("task_json"),
+        column("result_json"),
+    );
+    match conn.query_row(&sql, [token], |row| {
+        Ok(KanbanDelegationRecord {
+            parent: row.get(0)?,
+            origin_ui: row.get(1)?,
+            origin: row.get(2)?,
+            blob: row.get(3)?,
+        })
+    }) {
+        Ok(row) => Ok(Some(row)),
+        Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+        Err(err) => Err(err.to_string()),
+    }
+}
+
+async fn kanban_link_from_delegation_record(
+    state: &AppState,
+    row: &KanbanDelegationRecord,
+) -> Result<Option<serde_json::Value>, String> {
+    let mut start = String::new();
+    for candidate in [&row.origin_ui, &row.origin, &row.parent] {
+        if candidate.is_empty() {
+            continue;
+        }
+        if kanban_api_session(state, candidate).await?.is_some() {
+            start = candidate.to_string();
+            break;
+        }
+    }
+    if start.is_empty() {
+        return Ok(None);
+    }
+    let Some(link) = kanban_link_from_api(state, &start).await? else {
+        return Ok(None);
+    };
+    let main = link.get("session_id").and_then(|value| value.as_str()).unwrap_or("").to_string();
+    for candidate in kanban_blob_session_ids(&row.blob) {
+        let Some(session) = kanban_api_session(state, &candidate).await? else {
+            continue;
+        };
+        if session.source != "subagent" {
+            continue;
+        }
+        let Some(child_link) = kanban_link_from_api(state, &session.id).await? else {
+            continue;
+        };
+        let child = child_link.get("subagent_session_id").and_then(|value| value.as_str()).unwrap_or("");
+        if child_link.get("session_id").and_then(|value| value.as_str()) == Some(main.as_str()) && !child.is_empty() {
+            return Ok(Some(child_link));
+        }
+    }
+    Ok(Some(link))
+}
+
+fn kanban_blob_session_ids(blob: &str) -> Vec<String> {
+    let mut ids = Vec::new();
+    for part in blob.split(|ch: char| !ch.is_ascii_alphanumeric() && !matches!(ch, '-' | '_' | '.' | ':')) {
+        if part.len() < 4 || part.len() > 128 || ids.contains(&part.to_string()) {
+            continue;
+        }
+        ids.push(part.to_string());
+        if ids.len() == 8 {
+            break;
+        }
+    }
+    ids
+}

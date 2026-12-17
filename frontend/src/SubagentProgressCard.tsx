@@ -51,9 +51,10 @@ type SubagentProgressCardProps = {
   tone?: SubagentProgressTone;
   collapseToken?: number;
   onSnapshotChange?: (snapshot: SubagentProgressSnapshot | null) => void;
+  focusSessionId?: string;
 };
 
-export function SubagentProgressCard({ sessionId, beforeTime, showReasoning, showToolCalls, compact, showGoal = true, standalone = false, tone = 'latest', collapseToken, onSnapshotChange }: SubagentProgressCardProps) {
+export function SubagentProgressCard({ sessionId, beforeTime, showReasoning, showToolCalls, compact, showGoal = true, standalone = false, tone = 'latest', collapseToken, onSnapshotChange, focusSessionId }: SubagentProgressCardProps) {
   const [snapshot, setSnapshot] = useState<SubagentProgressSnapshot | null>(null);
   const [projectionPending, setProjectionPending] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -222,7 +223,15 @@ export function SubagentProgressCard({ sessionId, beforeTime, showReasoning, sho
     return () => window.clearInterval(timer);
   }, [liveGoal, running]);
 
+  const openedFocusRef = useRef('');
   const tree = useMemo(() => buildSubagentTree(visibleSnapshot?.subagents || [], sessionId), [visibleSnapshot?.subagents, sessionId]);
+  useEffect(() => {
+    if (!focusSessionId || openedFocusRef.current === focusSessionId) return;
+    if (!visibleSnapshot?.subagents.some((item) => item.sessionId === focusSessionId)) return;
+    openedFocusRef.current = focusSessionId;
+    setExpanded(true);
+    setNodeOpen(focusSessionId, true);
+  }, [focusSessionId, setNodeOpen, visibleSnapshot?.subagents]);
   const displayTree = useMemo(() => latestSubagentRows(tree), [tree]);
   const selectedNode = useMemo(() => findSubagentTreeNode(displayTree, selectedNodeId), [displayTree, selectedNodeId]);
   const visibleTree = selectedNode ? [selectedNode] : displayTree;
@@ -260,7 +269,7 @@ export function SubagentProgressCard({ sessionId, beforeTime, showReasoning, sho
     </button>
     {expanded && <div className="subagent-progress-panel-body">
       <div className="subagent-progress-track" aria-hidden="true"><span style={{ width: `${completion}%` }} /></div>
-      {visibleSnapshot.error && <p className="subagent-progress-error">{t('subagents.unavailable')}</p>}
+      {visibleSnapshot?.error && <p className="subagent-progress-error">{t('subagents.unavailable')}</p>}
       <div className="subagent-progress-tree" ref={detailTreeRef} onScroll={(event) => { followLatestDetailRef.current = isSubagentDetailNearBottom(event.currentTarget); }}>{visibleTree.map((node) => <SubagentProgressNode key={node.sessionId} node={node} openNodeIds={openNodeIds} onOpenChange={setNodeOpen} detailCache={detailCache} onMessagesLoaded={cacheNodeMessages} nowSeconds={nowSeconds} depth={0} showReasoning={showReasoning} showToolCalls={showToolCalls} compact={compact} onDetailOpen={(runningNode) => { if (runningNode) startFollowingLatestDetail(); }} onDetailContentChange={followLatestDetail} />)}</div>
     </div>}
   </section>;
@@ -272,7 +281,7 @@ export function SubagentProgressCard({ sessionId, beforeTime, showReasoning, sho
   </div>;
 }
 
-export function SubagentProgressStack({ sessionId, beforeTime, showReasoning, showToolCalls, compact, collapseToken }: { sessionId: string; beforeTime: number | null | undefined; showReasoning: boolean; showToolCalls: boolean; compact: boolean; collapseToken: number }) {
+export function SubagentProgressStack({ sessionId, beforeTime, showReasoning, showToolCalls, compact, collapseToken, focusSessionId }: { sessionId: string; beforeTime: number | null | undefined; showReasoning: boolean; showToolCalls: boolean; compact: boolean; collapseToken: number; focusSessionId?: string }) {
   const [latestSnapshot, setLatestSnapshot] = useState<SubagentProgressSnapshot | null>(null);
   const [latestReady, setLatestReady] = useState(false);
   const [nowSeconds, setNowSeconds] = useState(() => Date.now() / 1000);
@@ -300,7 +309,7 @@ export function SubagentProgressStack({ sessionId, beforeTime, showReasoning, sh
     {goal && <SubagentGoalPanel goal={goal} nowSeconds={nowSeconds} collapseToken={collapseToken} />}
     {sessionTodos.length > 0 && <SubagentPlanPanel todos={sessionTodos} collapseToken={collapseToken} />}
     {showCursorBar && <SubagentProgressCard sessionId={sessionId} beforeTime={beforeTime} showReasoning={showReasoning} showToolCalls={showToolCalls} compact={compact} showGoal={false} standalone tone="cursor" collapseToken={collapseToken} />}
-    <SubagentProgressCard sessionId={sessionId} beforeTime={undefined} showReasoning={showReasoning} showToolCalls={showToolCalls} compact={compact} showGoal={false} standalone tone="latest" collapseToken={collapseToken} onSnapshotChange={handleLatestSnapshot} />
+    <SubagentProgressCard sessionId={sessionId} beforeTime={undefined} showReasoning={showReasoning} showToolCalls={showToolCalls} compact={compact} showGoal={false} standalone tone="latest" collapseToken={collapseToken} onSnapshotChange={handleLatestSnapshot} focusSessionId={focusSessionId} />
   </div>;
 }
 

@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Columns3, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Bot, Columns3, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react';
 import { t } from './i18n';
+import { pushHashRoute } from './hashRoute';
+import { SubagentProgressStack } from './SubagentProgressCard';
 import {
   KANBAN_SHEET_MAX,
   KANBAN_SHEET_MIN,
@@ -13,6 +15,7 @@ import {
   kanbanCardKey,
   kanbanCardMatches,
   kanbanCardSaId,
+  kanbanDelegationUrl,
   kanbanColumnFromRects,
   kanbanColumnsAfterPersist,
   kanbanCreatedProject,
@@ -266,7 +269,8 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
   const [dragging, setDragging] = useState<string | null>(null);
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
   const [dropStatus, setDropStatus] = useState<string | null>(null);
-  const [cardMenu, setCardMenu] = useState<{ x: number; y: number; id: string } | null>(null);
+  const [cardMenu, setCardMenu] = useState<{ x: number; y: number; id: string; saId: string } | null>(null);
+  const [subagentView, setSubagentView] = useState<{ sessionId: string; focusSessionId?: string } | null>(null);
   const [titleQuery, setTitleQuery] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [tagMenuOpen, setTagMenuOpen] = useState(false);
@@ -349,6 +353,23 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
       await loadKanbanProjects(projectId);
       setHistoryRevision(value => value + 1);
     }
+  };
+  const loadCardDelegation = async (saId: string) => {
+    setCardMenu(null);
+    if (!saId) throw new Error(t('kanban.delegationMissing'));
+    return kanbanJson(kanbanDelegationUrl(saId)) as Promise<{ session_id?: string; subagent_session_id?: string; subagent_running?: boolean }>;
+  };
+  const openCardSession = async (saId: string) => {
+    const link = await loadCardDelegation(saId);
+    if (!link.session_id) throw new Error(t('kanban.delegationMissing'));
+    if (pushHashRoute(window.history, window.location.hash, { mode: 'chat', sessionId: link.session_id })) {
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    }
+  };
+  const openCardSubagent = async (saId: string) => {
+    const link = await loadCardDelegation(saId);
+    if (!link.session_id) throw new Error(t('kanban.delegationMissing'));
+    setSubagentView({ sessionId: link.session_id, focusSessionId: link.subagent_session_id || undefined });
   };
 
   const onPointerUp = async (event: PointerEvent) => {
@@ -464,7 +485,7 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
               if (!dragOrigin.current.moved) return;
               setDragOffset({ x: event.clientX - dragOrigin.current.x, y: event.clientY - dragOrigin.current.y });
               setDropStatus(kanbanColumnFromRects(event.clientX, event.clientY, columnRects()));
-            }} onClick={() => { if (!kanbanDragOpensEditor(dragOrigin.current.moved)) { dragOrigin.current.moved = false; return; } setTagInput(''); setDraft({ ...kanbanEditorDraft(card), id: card.id }); }} onContextMenu={event => { event.preventDefault(); setCardMenu({ x: event.clientX, y: event.clientY, id: card.id }); }}>
+            }} onClick={() => { if (!kanbanDragOpensEditor(dragOrigin.current.moved)) { dragOrigin.current.moved = false; return; } setTagInput(''); setDraft({ ...kanbanEditorDraft(card), id: card.id }); }} onContextMenu={event => { event.preventDefault(); setCardMenu({ x: event.clientX, y: event.clientY, id: card.id, saId: kanbanCardSaId(card) || '' }); }}>
               <span className="kanban-key">{kanbanCardKey(card.id)}</span>
               <strong>{face.title}</strong>
               {saId ? <span className="kanban-sa">{saId}</span> : null}
@@ -495,7 +516,15 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
     {projectId ? <KanbanHistory projectId={projectId} revision={historyRevision} collapsed={historyCollapsed} onToggle={() => setHistoryCollapsed(value => { const next = !value; localStorage.setItem('kanbanHistoryCollapsed', next ? '1' : '0'); return next; })} /> : null}
     </div>
     {cardMenu && <div className="session-context-menu" role="menu" style={{ left: cardMenu.x, top: cardMenu.y }} onContextMenu={event => event.preventDefault()}>
+      <button type="button" role="menuitem" onClick={() => openCardSession(cardMenu.saId).catch(err => setStatus(err.message))}><MessageSquare /> {t('kanban.viewSession')}</button>
+      <button type="button" role="menuitem" onClick={() => openCardSubagent(cardMenu.saId).catch(err => setStatus(err.message))}><Bot /> {t('kanban.viewSubagent')}</button>
       <button type="button" role="menuitem" className="danger" onClick={() => deleteCard(cardMenu.id).catch(err => setStatus(err.message))}><Trash2 /> {t('kanban.delete')}</button>
     </div>}
+    {subagentView && createPortal(<div className="dialog-backdrop" onClick={() => setSubagentView(null)}>
+      <div className="dialog-card kanban-subagent-dialog" role="dialog" aria-label={t('subagents.title')} onClick={event => event.stopPropagation()}>
+        <SubagentProgressStack sessionId={subagentView.sessionId} beforeTime={undefined} showReasoning showToolCalls compact={false} collapseToken={0} focusSessionId={subagentView.focusSessionId} />
+        <div className="dialog-actions"><button type="button" onClick={() => setSubagentView(null)}>{t('dialog.cancel')}</button></div>
+      </div>
+    </div>, document.body)}
   </main>;
 }

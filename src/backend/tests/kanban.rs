@@ -2085,3 +2085,62 @@
         .await;
         assert_eq!(missing.status(), StatusCode::BAD_REQUEST);
     }
+
+    #[tokio::test]
+    async fn kanban_delegation_uses_the_session_api_before_a_delegation_row() {
+        async fn api_session(AxumPath(session_id): AxumPath<String>) -> Response<Body> {
+            let session = match session_id.as_str() {
+                "child" => serde_json::json!({"id": "child", "source": "subagent", "parent_session_id": "mid", "ended_at": null}),
+                "mid" => serde_json::json!({"id": "mid", "source": "subagent", "parent_session_id": "main", "ended_at": 10.0}),
+                "main" => serde_json::json!({"id": "main", "source": "api", "parent_session_id": null, "ended_at": 20.0}),
+                _ => return json_error(StatusCode::NOT_FOUND, "session not found"),
+            };
+            Json(serde_json::json!({"object": "hermes.session", "session": session})).into_response()
+        }
+        let app = Router::new().route("/api/sessions/{session_id}", get(api_session));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let temp = tempfile::tempdir().unwrap();
+        let conn = rusqlite::Connection::open(temp.path().join("state.db")).unwrap();
+        conn.execute_batch(
+            "CREATE TABLE async_delegations (
+                delegation_id TEXT PRIMARY KEY,
+                origin_ui_session_id TEXT,
+                origin_session_id TEXT,
+                parent_session_id TEXT,
+                task_json TEXT,
+                result_json TEXT
+            );
+            CREATE TABLE messages (
+                id INTEGER PRIMARY KEY,
+                session_id TEXT,
+                content TEXT,
+                tool_calls TEXT
+            );
+            INSERT INTO async_delegations (
+                delegation_id, origin_ui_session_id, origin_session_id, parent_session_id, task_json, result_json
+            ) VALUES ('deleg_abc12345', 'main', 'main', 'mid', '', '{\"session_id\":\"child\"}');
+            INSERT INTO messages (id, session_id, content, tool_calls) VALUES
+                (1, 'main', 'sa-0-abc12345', '');",
+        )
+        .unwrap();
+        let state = Arc::new(test_app_state(format!("http://{addr}"), temp.path()));
+        let direct = kanban_response_json(
+            resolve_kanban_delegation(State(state.clone()), AxumPath("child".into())).await,
+        )
+        .await;
+        assert_eq!(direct["session_id"], "main");
+        assert_eq!(direct["subagent_session_id"], "child");
+        assert_eq!(direct["subagent_running"], true);
+        let deleg = kanban_response_json(
+            resolve_kanban_delegation(State(state.clone()), AxumPath("deleg_abc12345".into())).await,
+        )
+        .await;
+        assert_eq!(deleg["session_id"], "main");
+        assert_eq!(deleg["subagent_session_id"], "child");
+        let runtime = resolve_kanban_delegation(State(state.clone()), AxumPath("sa-0-abc12345".into())).await;
+        assert_eq!(runtime.status(), StatusCode::BAD_REQUEST);
+        let invalid = resolve_kanban_delegation(State(state), AxumPath("bad id".into())).await;
+        assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
+    }

@@ -155,6 +155,21 @@ describe('kanban board', () => {
     expect(source).toContain("kanbanJson(`/kanban/projects/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) })");
   });
 
+  test('card menu opens the session and reuses the subagent stack', () => {
+    const source = readFileSync(new URL('./KanbanPanel.tsx', import.meta.url), 'utf8');
+    const menu = source.slice(source.indexOf('cardMenu &&'), source.indexOf('subagentView &&'));
+    const viewSession = menu.indexOf("t('kanban.viewSession')");
+    const viewSubagent = menu.indexOf("t('kanban.viewSubagent')");
+    const remove = menu.indexOf("t('kanban.delete')");
+    expect(viewSession).toBeGreaterThan(-1);
+    expect(viewSubagent).toBeGreaterThan(viewSession);
+    expect(remove).toBeGreaterThan(viewSubagent);
+    expect(source).toContain('kanbanDelegationUrl(saId)');
+    expect(source).toContain("pushHashRoute(window.history, window.location.hash, { mode: 'chat', sessionId: link.session_id })");
+    expect(source).toContain('<SubagentProgressStack');
+    expect(source).not.toContain('function SubagentTranscript');
+  });
+
   test('card sheet actions use the dialog button scale', () => {
     const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
     const actions = styles.slice(styles.indexOf('.kanban-sheet-actions{'), styles.indexOf('@media (max-width:760px){.kanban-main .chat-header'));
