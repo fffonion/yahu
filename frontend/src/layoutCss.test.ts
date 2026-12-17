@@ -90,7 +90,7 @@ describe('sidebar session list css', () => {
     expect(css).toContain('.kanban-sheet{position:absolute;top:0;right:0;bottom:0;width:var(--kanban-sheet-width,420px);max-width:100%;z-index:4;border-left:1px solid var(--border);background:var(--surface);padding:16px;display:grid;align-content:start;gap:10px;overflow:auto;box-shadow:var(--shadow)}');
     expect(css).not.toContain('box-shadow:-12px 0 28px color-mix(in srgb,var(--text) 8%,transparent)');
     expect(css).toContain('.kanban-dot[data-status="in_progress"]{background:var(--kanban-progress)}');
-    expect(css).toContain('.kanban-project-counts{display:flex;align-items:center;gap:4px;color:var(--muted);min-height:calc(17 / 12 * 1em)}');
+    expect(css).toContain('.kanban-project-counts{display:flex;align-items:center;gap:16px;color:var(--muted);min-height:calc(17 / 12 * 1em);overflow:visible;padding-left:14px}.kanban-count-pair{display:inline-flex;align-items:center;gap:4px;overflow:visible}');
     expect(css).toContain('.kanban-count-dot.live.is-live::after{content:"";position:absolute;inset:-3px;border-radius:99px;background:var(--kanban-live);animation:kanban-live-pulse 2.2s ease-out infinite}');
     expect(css).toContain('.rail-btn.nav-kanban.active{--rail-accent:var(--kanban-accent)!important}');
   });
