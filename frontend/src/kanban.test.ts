@@ -154,4 +154,15 @@ describe('kanban board', () => {
     expect(source).toContain('renameProject');
     expect(source).toContain("kanbanJson(`/kanban/projects/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) })");
   });
+
+  test('card sheet actions use the dialog button scale', () => {
+    const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+    const actions = styles.slice(styles.indexOf('.kanban-sheet-actions{'), styles.indexOf('@media (max-width:760px){.kanban-main .chat-header'));
+    expect(actions).toContain('border-radius:var(--radius-md)');
+    expect(actions).toContain('height:38px');
+    expect(actions).toContain('font-size:13px');
+    expect(actions).toContain('background:var(--surface-2)');
+    expect(actions).not.toContain('border-radius:999px');
+    expect(actions).not.toContain('button[type="submit"]');
+  });
 });
