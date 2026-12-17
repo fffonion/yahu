@@ -274,7 +274,10 @@ fn kanban_list_projects(home: &Path) -> Result<serde_json::Value, String> {
              FROM projects p
              LEFT JOIN cards c ON c.project_id = p.id
              GROUP BY p.id, p.name, p.created_at
-             ORDER BY p.created_at DESC, p.id DESC",
+             ORDER BY
+               COALESCE(SUM(CASE WHEN c.status IN ('in_progress', 'in_review') THEN 1 ELSE 0 END), 0) DESC,
+               COALESCE(SUM(CASE WHEN c.status = 'todo' THEN 1 ELSE 0 END), 0) DESC,
+               p.created_at DESC, p.id DESC",
         )
         .map_err(|err| err.to_string())?;
     let projects = stmt

@@ -1776,3 +1776,45 @@
         assert_eq!(row["in_review"], 1);
         assert_eq!(row["todo"], 1);
     }
+
+    #[tokio::test]
+    async fn kanban_project_list_ranks_active_work_before_todo() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(test_app_state(String::new(), temp.path()));
+        let mut ids = Vec::new();
+        for (name, cards) in [
+            ("Todo heavy", vec![("todo", 3)]),
+            ("One active", vec![("in_progress", 1)]),
+            ("Most active", vec![("in_progress", 1), ("in_review", 2)]),
+            ("One todo", vec![("todo", 1)]),
+        ] {
+            let project = kanban_response_json(
+                create_kanban_project(State(state.clone()), Json(serde_json::json!({"name": name})))
+                    .await,
+            )
+            .await;
+            let project_id = project["id"].as_str().unwrap().to_string();
+            for (status, count) in cards {
+                for index in 0..count {
+                    kanban_response_json(
+                        create_kanban_card(
+                            State(state.clone()),
+                            AxumPath(project_id.clone()),
+                            Json(serde_json::json!({"title": format!("{status}-{index}"), "status": status})),
+                        )
+                        .await,
+                    )
+                    .await;
+                }
+            }
+            ids.push(project_id);
+        }
+        let listed = kanban_response_json(list_kanban_projects(State(state)).await).await;
+        let order: Vec<_> = listed["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(order, vec![ids[2].as_str(), ids[1].as_str(), ids[0].as_str(), ids[3].as_str()]);
+    }
