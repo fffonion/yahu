@@ -171,6 +171,11 @@ describe('kanban board', () => {
     expect(source).not.toContain('function SubagentTranscript');
   });
 
+  test('review count dots pulse when the count is positive', () => {
+    const source = readFileSync(new URL('./KanbanPanel.tsx', import.meta.url), 'utf8');
+    expect(source).toContain('kanban-count-dot${(project.in_review ?? 0) > 0 ? \' is-live\' : \'\'}`} data-status="in_review"');
+  });
+
   test('card sheet actions use the dialog button scale', () => {
     const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
     const actions = styles.slice(styles.indexOf('.kanban-sheet-actions{'), styles.indexOf('@media (max-width:760px){.kanban-main .chat-header'));

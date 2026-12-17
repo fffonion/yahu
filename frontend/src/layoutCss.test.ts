@@ -92,6 +92,7 @@ describe('sidebar session list css', () => {
     expect(css).toContain('.kanban-dot[data-status="in_progress"],.kanban-count-dot[data-status="in_progress"]{background:var(--kanban-progress)}');
     expect(css).toContain('.kanban-dot[data-status="in_review"],.kanban-count-dot[data-status="in_review"]{background:var(--accent-2)}');
     expect(css).toContain('.kanban-count-dot.is-live::after{content:"";position:absolute;inset:-3px;border-radius:99px;background:var(--kanban-progress);animation:kanban-live-pulse 2.2s ease-out infinite}');
+    expect(css).toContain('.kanban-count-dot[data-status="in_review"].is-live::after{background:var(--accent-2)}');
     expect(css).toContain('.kanban-project-counts{display:flex;align-items:center;gap:16px;color:var(--muted);min-height:calc(17 / 12 * 1em);overflow:visible;padding-left:14px}.kanban-count-pair{display:inline-flex;align-items:center;gap:4px;overflow:visible}');
     expect(css).toContain('.kanban-count-dot{position:relative;width:7px;height:7px;border-radius:99px;flex:0 0 auto;background:var(--muted)}');
     expect(css).not.toContain('.kanban-count-dot.live.is-live::after');
