@@ -99,6 +99,7 @@ describe('sidebar session list css', () => {
     expect(css).not.toContain('.rail-btn.nav-kanban{color:var(--kanban-accent)}');
     expect(css).not.toContain('.kanban-main .chat-header{min-height:52px');
     expect(css).toContain('.kanban-filters input,.kanban-tag-trigger{height:36px;padding:0 12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-2);color:var(--text);font-size:13px}');
+    expect(css).toContain('.kanban-filters input:focus,.kanban-tag-trigger:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--focus-ring)}');
     expect(css).not.toContain('border-radius:999px;background:var(--surface);color:var(--text);font-size:12px}');
   });
 });
