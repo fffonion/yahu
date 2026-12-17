@@ -787,6 +787,7 @@
             .unwrap();
         assert_eq!(deleted.status(), StatusCode::OK);
         let board = app
+            .clone()
             .oneshot(
                 Request::builder()
                     .uri(format!("/kanban/projects/{project_id}"))
@@ -800,6 +801,37 @@
             serde_json::from_slice(&to_bytes(board.into_body(), 1024 * 1024).await.unwrap())
                 .unwrap();
         assert_eq!(kanban_column_titles(&board, "todo"), Vec::<String>::new());
+        let removed = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("DELETE")
+                    .uri(format!("/kanban/projects/{project_id}"))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(removed.status(), StatusCode::OK);
+        let listed = app
+            .oneshot(
+                Request::builder()
+                    .uri("/kanban/projects")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(listed.status(), StatusCode::OK);
+        let projects: serde_json::Value = serde_json::from_slice(
+            &to_bytes(listed.into_body(), 1024 * 1024).await.unwrap(),
+        )
+        .unwrap();
+        assert!(projects["projects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|item| item["id"] != project_id));
     }
 
     #[tokio::test]

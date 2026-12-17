@@ -60,6 +60,6 @@ describe('hash route integration', () => {
     const source = app();
     expect(source).toContain("setSidebarCollapsed(route.mode === 'images' || route.mode === 'memory' || route.mode === 'insights' || route.mode === 'usage' || route.mode === 'terminal' || route.mode === 'settings')");
     expect(source).toContain("setSidebarCollapsed(collapse || next === 'memory' || next === 'insights' || next === 'terminal' || next === 'settings')");
-    expect(source).toContain("<KanbanSidebar setStatus={setStatus} closeMobileSidebar={closeMobileSidebar} />");
+    expect(source).toContain("<KanbanSidebar setStatus={setStatus} closeMobileSidebar={closeMobileSidebar} requestConfirm={requestConfirm} />");
   });
 });

@@ -523,7 +523,10 @@ fn app_router(state: Arc<AppState>) -> Router {
             "/kanban/projects",
             get(list_kanban_projects).post(create_kanban_project),
         )
-        .route("/kanban/projects/{project_id}", get(get_kanban_project))
+        .route(
+            "/kanban/projects/{project_id}",
+            get(get_kanban_project).delete(delete_kanban_project),
+        )
         .route(
             "/kanban/projects/{project_id}/cards",
             post(create_kanban_card),

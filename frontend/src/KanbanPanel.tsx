@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { Kanban, Plus, Trash2 } from 'lucide-react';
 import { t } from './i18n';
 import {
@@ -66,9 +67,26 @@ function columnRects() {
   });
 }
 
-export function KanbanSidebar({ setStatus, closeMobileSidebar }: { setStatus: (value: string) => void; closeMobileSidebar: () => void }) {
+export function KanbanSidebar({ setStatus, closeMobileSidebar, requestConfirm }: { setStatus: (value: string) => void; closeMobileSidebar: () => void; requestConfirm: (title: string, message: string, danger?: boolean) => Promise<boolean> }) {
   const { projects, projectId } = useKanbanSelection();
+  const [projectMenu, setProjectMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   useEffect(() => { loadKanbanProjects().catch(err => setStatus(err.message)); }, [setStatus]);
+  useEffect(() => {
+    if (!projectMenu) return;
+    const close = (event: Event) => {
+      const target = event.target as Element | null;
+      if (target?.closest('.session-context-menu')) return;
+      setProjectMenu(null);
+    };
+    window.addEventListener('pointerdown', close);
+    return () => window.removeEventListener('pointerdown', close);
+  }, [projectMenu]);
+  const deleteProject = async (id: string) => {
+    setProjectMenu(null);
+    if (!await requestConfirm(t('kanban.deleteProject'), t('kanban.deleteProjectConfirm'), true)) return;
+    await kanbanJson(`/kanban/projects/${id}`, { method: 'DELETE' });
+    await loadKanbanProjects();
+  };
   return <>
     <div className="cron-sidebar-head">
       <div><h2>{t('kanban.project')}</h2><p>{projects.length}</p></div>
@@ -82,11 +100,14 @@ export function KanbanSidebar({ setStatus, closeMobileSidebar }: { setStatus: (v
       }}><Plus size={16} /></button>
     </div>
     <div className="cron-sidebar-list" aria-label={t('kanban.project')}>
-      {projects.map(project => <button type="button" key={project.id} className={`cron-sidebar-row ${project.id === projectId ? 'active' : ''}`} onClick={() => { publishSelection({ projects, projectId: project.id }); closeMobileSidebar(); }}>
+      {projects.map(project => <button type="button" key={project.id} className={`cron-sidebar-row ${project.id === projectId ? 'active' : ''}`} onClick={() => { publishSelection({ projects, projectId: project.id }); closeMobileSidebar(); }} onContextMenu={event => { event.preventDefault(); setProjectMenu({ x: event.clientX, y: event.clientY, id: project.id }); }}>
         <Kanban size={16} />
         <span className="session-text"><span className="session-title">{project.name}</span></span>
       </button>)}
     </div>
+    {projectMenu && createPortal(<div className="session-context-menu" role="menu" style={{ left: projectMenu.x, top: projectMenu.y }} onContextMenu={event => event.preventDefault()}>
+      <button type="button" role="menuitem" className="danger" onClick={() => deleteProject(projectMenu.id).catch(err => setStatus(err.message))}><Trash2 /> {t('kanban.delete')}</button>
+    </div>, document.body)}
   </>;
 }
 
@@ -106,7 +127,10 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
     setColumns(next);
   });
 
-  useEffect(() => { if (projectId) loadBoard(projectId).catch(err => setStatus(err.message)); }, [projectId, setStatus]);
+  useEffect(() => {
+    if (!projectId) { setColumns({}); return; }
+    loadBoard(projectId).catch(err => setStatus(err.message));
+  }, [projectId, setStatus]);
   useEffect(() => {
     if (!draft) return;
     const onKey = (event: KeyboardEvent) => {
@@ -230,7 +254,7 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
       </form>}
     </div>
     {cardMenu && <div className="session-context-menu" role="menu" style={{ left: cardMenu.x, top: cardMenu.y }} onContextMenu={event => event.preventDefault()}>
-      <button type="button" role="menuitem" onClick={() => deleteCard(cardMenu.id).catch(err => setStatus(err.message))}><Trash2 /> {t('kanban.delete')}</button>
+      <button type="button" role="menuitem" className="danger" onClick={() => deleteCard(cardMenu.id).catch(err => setStatus(err.message))}><Trash2 /> {t('kanban.delete')}</button>
     </div>}
   </main>;
 }

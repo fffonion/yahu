@@ -317,6 +317,15 @@ async fn delete_kanban_card(
     kanban_json(result.unwrap_or_else(|_| Err("kanban task failed".to_string())))
 }
 
+async fn delete_kanban_project(
+    State(state): State<Arc<AppState>>,
+    AxumPath(project_id): AxumPath<String>,
+) -> Response<Body> {
+    let home = state.hermes_home.clone();
+    let result = tokio::task::spawn_blocking(move || kanban_delete_project(&home, &project_id)).await;
+    kanban_json(result.unwrap_or_else(|_| Err("kanban task failed".to_string())))
+}
+
 fn kanban_patch_card(
     home: &Path,
     card_id: &str,
@@ -436,6 +445,33 @@ fn kanban_delete_card(home: &Path, card_id: &str) -> Result<serde_json::Value, S
     kanban_renumber(&tx, &project_id, &status)?;
     tx.commit().map_err(|err| err.to_string())?;
     Ok(serde_json::json!({ "id": card_id }))
+}
+
+fn kanban_delete_project(home: &Path, project_id: &str) -> Result<serde_json::Value, String> {
+    let mut conn = kanban_open(home)?;
+    let tx = conn.transaction().map_err(|err| err.to_string())?;
+    let located = tx.query_row(
+        "SELECT 1 FROM projects WHERE id = ?1",
+        rusqlite::params![project_id],
+        |row| row.get::<_, i64>(0),
+    );
+    match located {
+        Ok(_) => {}
+        Err(rusqlite::Error::QueryReturnedNoRows) => return Err("project not found".to_string()),
+        Err(err) => return Err(err.to_string()),
+    }
+    tx.execute(
+        "DELETE FROM cards WHERE project_id = ?1",
+        rusqlite::params![project_id],
+    )
+    .map_err(|err| err.to_string())?;
+    tx.execute(
+        "DELETE FROM projects WHERE id = ?1",
+        rusqlite::params![project_id],
+    )
+    .map_err(|err| err.to_string())?;
+    tx.commit().map_err(|err| err.to_string())?;
+    Ok(serde_json::json!({ "id": project_id }))
 }
 
 fn kanban_apply_ids(
