@@ -80,4 +80,12 @@ describe('sidebar session list css', () => {
     expect(source).toContain("document.removeEventListener('visibilitychange', syncAfterPageResume)");
     expect(source).toContain("window.removeEventListener('pageshow', syncAfterPageResume)");
   });
+
+  test('kanban mobile sheet clears the bottom nav and the title does not shrink', () => {
+    const css = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+    expect(css).toContain('.kanban-main .chat-header{flex-wrap:wrap;align-items:center;justify-content:flex-start;row-gap:8px;height:auto}');
+    expect(css).toContain('.kanban-sheet{position:absolute;inset:auto 0 calc(var(--mobile-bottom-nav-height) + 16px + env(safe-area-inset-bottom, 0px)) 0;width:auto;max-height:72%');
+    expect(css).toContain('.kanban-sheet textarea{min-height:140px}');
+    expect(css).toContain('.kanban-sheet-resize{display:none}');
+  });
 });
