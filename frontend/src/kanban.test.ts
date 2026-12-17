@@ -192,6 +192,12 @@ describe('kanban board', () => {
     expect(source).toContain('kanban-count-dot${(project.in_review ?? 0) > 0 ? \' is-live\' : \'\'}`} data-status="in_review"');
   });
 
+  test('the last card keeps the same bottom gap as the space between cards', () => {
+    const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+    expect(styles).toContain('.kanban-column{display:flex;flex-direction:column;gap:8px;');
+    expect(styles).toContain('.kanban-column::after{content:"";flex:0 0 8px;height:8px;margin-top:-8px}');
+  });
+
   test('card sheet actions use the dialog button scale', () => {
     const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
     const actions = styles.slice(styles.indexOf('.kanban-sheet-actions{'), styles.indexOf('@media (max-width:760px){.kanban-main .chat-header'));
