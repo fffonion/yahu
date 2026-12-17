@@ -976,11 +976,11 @@
             &serde_json::json!([
                 {
                     "name": "kanban_list",
-                    "description": "List cards in selected statuses.",
+                    "description": "List cards for one kanban id.",
                     "inputSchema": {
                         "type": "object",
                         "properties": {
-                            "project_id": {"type": "string", "description": "Board project identifier."},
+                            "kanban_id": {"type": "string", "description": "Required kanban id."},
                             "statuses": {
                                 "type": "array",
                                 "items": {"type": "string", "enum": ["todo", "in_progress", "in_review", "done", "escalated", "cancelled"]},
@@ -988,7 +988,7 @@
                             },
                             "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Maximum cards. Defaults to 10."}
                         },
-                        "required": ["project_id", "statuses"]
+                        "required": ["kanban_id", "statuses"]
                     }
                 },
                 {
@@ -1173,7 +1173,7 @@
         let listed = kanban_mcp_tool(
             state.clone(),
             &format!(
-                r#"{{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{{"name":"kanban_list","arguments":{{"project_id":"{project_id}","statuses":["done","todo"]}}}}}}"#
+                r#"{{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{{"name":"kanban_list","arguments":{{"kanban_id":"{project_id}","statuses":["done","todo"]}}}}}}"#
             ),
         )
         .await;
@@ -1217,7 +1217,7 @@
         let limited = kanban_mcp_tool(
             state.clone(),
             &format!(
-                r#"{{"jsonrpc":"2.0","id":61,"method":"tools/call","params":{{"name":"kanban_list","arguments":{{"project_id":"{project_id}","statuses":["todo","done"]}}}}}}"#
+                r#"{{"jsonrpc":"2.0","id":61,"method":"tools/call","params":{{"name":"kanban_list","arguments":{{"kanban_id":"{project_id}","statuses":["todo","done"]}}}}}}"#
             ),
         )
         .await;
@@ -1225,7 +1225,7 @@
         let missing = kanban_mcp_rpc(
             state.clone(),
             &format!(
-                r#"{{"jsonrpc":"2.0","id":62,"method":"tools/call","params":{{"name":"kanban_list","arguments":{{"project_id":"{project_id}"}}}}}}"#
+                r#"{{"jsonrpc":"2.0","id":62,"method":"tools/call","params":{{"name":"kanban_list","arguments":{{"kanban_id":"{project_id}"}}}}}}"#
             ),
         )
         .await;
@@ -1234,7 +1234,7 @@
         let too_many = kanban_mcp_rpc(
             state.clone(),
             &format!(
-                r#"{{"jsonrpc":"2.0","id":63,"method":"tools/call","params":{{"name":"kanban_list","arguments":{{"project_id":"{project_id}","statuses":["todo"],"limit":101}}}}}}"#
+                r#"{{"jsonrpc":"2.0","id":63,"method":"tools/call","params":{{"name":"kanban_list","arguments":{{"kanban_id":"{project_id}","statuses":["todo"],"limit":101}}}}}}"#
             ),
         )
         .await;
@@ -1244,7 +1244,7 @@
             r#"{"jsonrpc":"2.0","id":64,"method":"tools/call","params":{"name":"kanban_list","arguments":{}}}"#,
         )
         .await;
-        assert!(old_schema.get("error").is_some(), "{old_schema}");
+        assert!(old_schema["error"]["message"].as_str().unwrap().contains("kanban_id required"), "{old_schema}");
         assert!(old_schema.get("result").is_none(), "{old_schema}");
     }
 
@@ -1273,7 +1273,7 @@
         let listed = kanban_mcp_tool(
             state,
             &format!(
-                r#"{{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{{"name":"kanban_list","arguments":{{"project_id":"{project_id}","statuses":["todo"]}}}}}}"#
+                r#"{{"jsonrpc":"2.0","id":6,"method":"tools/call","params":{{"name":"kanban_list","arguments":{{"kanban_id":"{project_id}","statuses":["todo"]}}}}}}"#
             ),
         )
         .await;

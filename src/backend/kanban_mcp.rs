@@ -86,10 +86,10 @@ async fn kanban_mcp_call(
 
 fn kanban_mcp_list(home: &Path, args: &serde_json::Value) -> Result<serde_json::Value, String> {
     let project_id = args
-        .get("project_id")
+        .get("kanban_id")
         .and_then(|value| value.as_str())
         .filter(|value| !value.is_empty())
-        .ok_or_else(|| "project_id required".to_string())?;
+        .ok_or_else(|| "kanban_id required".to_string())?;
     let status_values = args
         .get("statuses")
         .and_then(|value| value.as_array())
@@ -381,11 +381,11 @@ fn kanban_mcp_tools() -> serde_json::Value {
     serde_json::json!([
         {
             "name": "kanban_list",
-            "description": "List cards in selected statuses.",
+            "description": "List cards for one kanban id.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "project_id": {"type": "string", "description": "Board project identifier."},
+                    "kanban_id": {"type": "string", "description": "Required kanban id."},
                     "statuses": {
                         "type": "array",
                         "items": {"type": "string", "enum": ["todo", "in_progress", "in_review", "done", "escalated", "cancelled"]},
@@ -393,7 +393,7 @@ fn kanban_mcp_tools() -> serde_json::Value {
                     },
                     "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Maximum cards. Defaults to 10."}
                 },
-                "required": ["project_id", "statuses"]
+                "required": ["kanban_id", "statuses"]
             }
         },
         {
