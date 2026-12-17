@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { applyKanbanDrop, kanbanAddTag, kanbanBoardTags, kanbanCardFace, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanHistoryRailRatio, kanbanHistoryRatio, kanbanHistoryShowsAgent, kanbanHistoryTicks, kanbanHistoryTimeAt, kanbanHistoryWidthFromKey, kanbanHistoryWidthFromPointer, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, readKanbanHistoryWidth, readKanbanSheetWidth, type KanbanColumns } from './kanban';
+import { applyKanbanDrop, kanbanAddTag, kanbanBoardTags, kanbanCardById, kanbanCardFace, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanHistoryRailRatio, kanbanHistoryRatio, kanbanHistoryShowsAgent, kanbanHistoryTicks, kanbanHistoryTimeAt, kanbanHistoryWidthFromKey, kanbanHistoryWidthFromPointer, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, readKanbanHistoryWidth, readKanbanSheetWidth, type KanbanColumns } from './kanban';
 
 describe('kanban board', () => {
   test('labels escalated without the misspelling', () => {
@@ -159,7 +159,12 @@ describe('kanban board', () => {
     expect(panel).toContain('kanban-history-tick');
     expect(panel).not.toContain('kanban-history-toggle');
     expect(styles).toContain('.app-shell.kanban-mode{grid-template-columns:var(--sidebar-width) minmax(0,1fr) var(--workspace-width,320px)}');
-    expect(styles).toContain('.kanban-history-rail');
+    expect(kanbanCardById({ todo: [{ id: 'YRX-1', title: 'Ship', body: 'notes', tags: [], status: 'todo' }] }, 'YRX-1')?.title).toBe('Ship');
+    expect(kanbanCardById({ done: [{ id: 'YRX-2', title: 'Done', body: '', tags: [], status: 'done' }] }, 'YRX-1')).toBeNull();
+    expect(styles).toContain('.kanban-history-title>span{min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;white-space:normal}');
+    expect(styles).not.toContain('.kanban-history-title>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}');
+    expect(panel).toContain('onClick={() => requestKanbanCard(item.card_id)}');
+    expect(panel).toContain('kanbanCardById');
   });
 
   test('project menu renames before delete', () => {

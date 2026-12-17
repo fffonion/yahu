@@ -32,6 +32,14 @@ export function kanbanCardSaId(card: { sa_id?: string | null }) {
   return id.length > 0 ? id : null;
 }
 
+export function kanbanCardById(columns: KanbanColumns, id: string) {
+  for (const cards of Object.values(columns)) {
+    const card = cards?.find(item => item.id === id);
+    if (card) return card;
+  }
+  return null;
+}
+
 export function kanbanDelegationUrl(id: string) {
   return `/kanban/delegations/${encodeURIComponent(id)}`;
 }

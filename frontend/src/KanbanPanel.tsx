@@ -11,6 +11,7 @@ import {
   applyKanbanDrop,
   kanbanAddTag,
   kanbanBoardTags,
+  kanbanCardById,
   kanbanCardFace,
   kanbanCardMatches,
   kanbanCardSaId,
@@ -148,6 +149,27 @@ export function bumpKanbanHistory() {
   publishHistory({ revision: historyChrome.revision + 1 });
 }
 
+type CardRequest = { id: string; token: number };
+let cardRequest: CardRequest | null = null;
+let cardRequestToken = 0;
+const cardRequestListeners = new Set<() => void>();
+
+export function requestKanbanCard(id: string) {
+  cardRequestToken += 1;
+  cardRequest = { id, token: cardRequestToken };
+  cardRequestListeners.forEach(listener => listener());
+}
+
+function useKanbanCardRequest() {
+  return useSyncExternalStore(
+    listener => {
+      cardRequestListeners.add(listener);
+      return () => cardRequestListeners.delete(listener);
+    },
+    () => cardRequest,
+  );
+}
+
 function kanbanHistoryTickText(createdAt: number) {
   const date = new Date(createdAt * 1000);
   return {
@@ -269,13 +291,13 @@ export function KanbanHistoryAside() {
       <header className="workspace-head"><span className="panel-title">{t('kanban.history')}</span><span /><button type="button" aria-label={t('kanban.historyCollapse')} onClick={() => setKanbanHistoryCollapsed(true)}><X /></button></header>
       <div className="kanban-history-body">
         <div className="kanban-history-list" ref={listRef} onScroll={onScroll}>
-          {events.map(item => <article key={item.id} className="kanban-history-item">
+          {events.map(item => <button type="button" key={item.id} className="kanban-history-item" onClick={() => requestKanbanCard(item.card_id)}>
             <span className="kanban-dot" data-status={item.status} />
             <div className="kanban-history-copy">
               <div className="kanban-history-title"><span>{item.title}</span>{kanbanHistoryShowsAgent(item.source) ? <em className="kanban-history-agent">Agent</em> : null}</div>
               <time className="kanban-history-time" dateTime={new Date(item.created_at * 1000).toISOString()}>{kanbanHistoryClock(item.created_at)}</time>
             </div>
-          </article>)}
+          </button>)}
         </div>
         <div className="kanban-history-rail" role="slider" tabIndex={0} aria-label={t('kanban.historyTimeline')} aria-orientation="vertical" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(markerTop * 100)} onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); stick.current = false; setScrubbing(true); setMarker(kanbanHistoryRailRatio(event.clientY, event.currentTarget.getBoundingClientRect().top, event.currentTarget.getBoundingClientRect().height)); }} onPointerMove={event => { if (event.buttons !== 1) return; setMarker(kanbanHistoryRailRatio(event.clientY, event.currentTarget.getBoundingClientRect().top, event.currentTarget.getBoundingClientRect().height)); }} onPointerUp={event => { void jump(kanbanHistoryRailRatio(event.clientY, event.currentTarget.getBoundingClientRect().top, event.currentTarget.getBoundingClientRect().height)); }} onKeyDown={event => {
           const next = event.key === 'ArrowDown' ? marker + 0.08 : event.key === 'ArrowUp' ? marker - 0.08 : event.key === 'Home' ? 0 : event.key === 'End' ? 1 : null;
@@ -407,6 +429,30 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
     if (!projectId) { setColumns({}); return; }
     loadBoard(projectId).catch(err => setStatus(err.message));
   }, [projectId, setStatus]);
+  const cardRequest = useKanbanCardRequest();
+  const openedCardToken = useRef(0);
+  useEffect(() => {
+    if (!cardRequest || !projectId || openedCardToken.current === cardRequest.token) return;
+    const token = cardRequest.token;
+    const id = cardRequest.id;
+    let cancelled = false;
+    kanbanJson(`/kanban/projects/${projectId}`).then(body => {
+      if (cancelled) return;
+      openedCardToken.current = token;
+      const next: KanbanColumns = {};
+      for (const column of (body.columns || []) as { status: KanbanStatus; cards: KanbanCard[] }[]) next[column.status] = column.cards;
+      setColumns(next);
+      const card = kanbanCardById(next, id);
+      if (!card) {
+        setStatus(t('kanban.cardMissing'));
+        return;
+      }
+      setTagInput('');
+      setCardMenu(null);
+      setDraft({ ...kanbanEditorDraft(card), id: card.id });
+    }).catch(err => { if (!cancelled) setStatus(err.message); });
+    return () => { cancelled = true; };
+  }, [cardRequest, projectId, setStatus]);
   useEffect(() => {
     if (!draft) return;
     const onKey = (event: KeyboardEvent) => {
