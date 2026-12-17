@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Bot, Columns3, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react';
+import { Bot, ChevronLeft, Columns3, MessageSquare, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { t } from './i18n';
 import { pushHashRoute } from './hashRoute';
 import { SubagentProgressStack } from './SubagentProgressCard';
@@ -23,9 +23,16 @@ import {
   kanbanDragOpensEditor,
   kanbanDropTarget,
   kanbanEditorDraft,
+  kanbanHistoryRailRatio,
   kanbanHistoryRatio,
   kanbanHistoryShowsAgent,
+  kanbanHistoryTicks,
   kanbanHistoryTimeAt,
+  kanbanHistoryWidthFromKey,
+  kanbanHistoryWidthFromPointer,
+  KANBAN_HISTORY_WIDTH_MAX,
+  KANBAN_HISTORY_WIDTH_MIN,
+  readKanbanHistoryWidth,
   kanbanRemoveTag,
   kanbanSelectedProject,
   kanbanSheetWidthFromKey,
@@ -81,15 +88,88 @@ function kanbanHistoryClock(createdAt: number) {
   return new Date(createdAt * 1000).toLocaleString(undefined, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
 }
 
-function KanbanHistory({ projectId, revision, collapsed, onToggle }: { projectId: string; revision: number; collapsed: boolean; onToggle: () => void }) {
+const HISTORY_COLLAPSED_KEY = 'kanbanHistoryCollapsed';
+const HISTORY_WIDTH_KEY = 'kanbanHistoryWidth';
+type HistoryChrome = { collapsed: boolean; width: number; revision: number };
+let historyChrome: HistoryChrome = { collapsed: false, width: 320, revision: 0 };
+let historyChromeReady = false;
+const historyListeners = new Set<() => void>();
+
+function readHistoryCollapsed() {
+  try {
+    const stored = localStorage.getItem(HISTORY_COLLAPSED_KEY);
+    if (stored === '1') return true;
+    if (stored === '0') return false;
+  } catch { /* keep the viewport default */ }
+  return typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 760px)').matches;
+}
+
+function ensureHistoryChrome() {
+  if (historyChromeReady) return;
+  historyChromeReady = true;
+  let width = 320;
+  try { width = readKanbanHistoryWidth(localStorage.getItem(HISTORY_WIDTH_KEY)); } catch { /* keep the default width */ }
+  historyChrome = { collapsed: readHistoryCollapsed(), width, revision: 0 };
+}
+
+function publishHistory(next: Partial<HistoryChrome>) {
+  ensureHistoryChrome();
+  const merged = { ...historyChrome, ...next };
+  if (merged.collapsed === historyChrome.collapsed && merged.width === historyChrome.width && merged.revision === historyChrome.revision) return;
+  historyChrome = merged;
+  historyListeners.forEach(listener => listener());
+}
+
+export function useKanbanHistoryChrome() {
+  return useSyncExternalStore(
+    listener => {
+      historyListeners.add(listener);
+      return () => historyListeners.delete(listener);
+    },
+    () => {
+      ensureHistoryChrome();
+      return historyChrome;
+    },
+  );
+}
+
+export function setKanbanHistoryCollapsed(collapsed: boolean) {
+  try { localStorage.setItem(HISTORY_COLLAPSED_KEY, collapsed ? '1' : '0'); } catch { /* the in-memory toggle still applies */ }
+  publishHistory({ collapsed });
+}
+
+export function setKanbanHistoryWidth(width: number) {
+  const next = readKanbanHistoryWidth(String(width));
+  try { localStorage.setItem(HISTORY_WIDTH_KEY, String(next)); } catch { /* keep the dragged width in memory */ }
+  publishHistory({ width: next });
+}
+
+export function bumpKanbanHistory() {
+  ensureHistoryChrome();
+  publishHistory({ revision: historyChrome.revision + 1 });
+}
+
+function kanbanHistoryTickText(createdAt: number) {
+  const date = new Date(createdAt * 1000);
+  return {
+    day: date.toLocaleDateString(undefined, { month: '2-digit', day: '2-digit' }),
+    clock: date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
+  };
+}
+
+export function KanbanHistoryAside() {
+  const { projectId } = useKanbanSelection();
+  const chrome = useKanbanHistoryChrome();
   const [events, setEvents] = useState<KanbanHistoryEvent[]>([]);
   const [range, setRange] = useState<{ oldest: number | null; newest: number | null }>({ oldest: null, newest: null });
   const [hasOlder, setHasOlder] = useState(false);
   const [hasNewer, setHasNewer] = useState(false);
   const [marker, setMarker] = useState(0);
+  const [scrubbing, setScrubbing] = useState(false);
   const loading = useRef(false);
   const stick = useRef(true);
   const listRef = useRef<HTMLDivElement>(null);
+  const resizeRef = useRef<{ pointerId: number; right: number } | null>(null);
 
   const applyPage = (body: { events?: KanbanHistoryEvent[]; oldest?: number | null; newest?: number | null; has_older?: boolean; has_newer?: boolean }, mode: 'replace' | 'older' | 'newer') => {
     const page = body.events || [];
@@ -119,16 +199,16 @@ function KanbanHistory({ projectId, revision, collapsed, onToggle }: { projectId
     stick.current = true;
     setEvents([]);
     void load('?limit=40', 'replace');
-  }, [projectId, revision]);
+  }, [projectId, chrome.revision]);
 
   useEffect(() => {
-    if (collapsed || !projectId) return;
+    if (chrome.collapsed || !projectId) return;
     const timer = window.setInterval(() => {
       if (!stick.current || loading.current) return;
       void load('?limit=40', 'replace');
     }, 4000);
     return () => window.clearInterval(timer);
-  }, [collapsed, projectId, revision]);
+  }, [chrome.collapsed, projectId, chrome.revision]);
 
   const onScroll = () => {
     const node = listRef.current;
@@ -143,42 +223,77 @@ function KanbanHistory({ projectId, revision, collapsed, onToggle }: { projectId
     }
   };
 
-  const railRatio = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const rect = event.currentTarget.getBoundingClientRect();
-    const ratio = rect.height ? (event.clientY - rect.top) / rect.height : 0;
+  const jump = async (ratio: number) => {
     const next = Math.min(1, Math.max(0, ratio));
     setMarker(next);
-    return next;
+    setScrubbing(true);
+    if (range.oldest == null || range.newest == null) return;
+    stick.current = false;
+    await load(`?at=${kanbanHistoryTimeAt(range.oldest, range.newest, next)}&limit=40`, 'replace');
+    setScrubbing(false);
   };
 
-  if (collapsed) {
-    return <aside className="kanban-history is-collapsed"><button type="button" className="kanban-history-toggle" aria-label={t('kanban.historyExpand')} onClick={onToggle}>{t('kanban.history')}</button></aside>;
+  const beginResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (window.matchMedia('(max-width: 900px)').matches) return;
+    const shell = event.currentTarget.closest('.app-shell');
+    if (!(shell instanceof HTMLElement)) return;
+    event.preventDefault();
+    resizeRef.current = { pointerId: event.pointerId, right: shell.getBoundingClientRect().right };
+    try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* continue without pointer capture */ }
+  };
+  const moveResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const active = resizeRef.current;
+    if (!active || active.pointerId !== event.pointerId) return;
+    setKanbanHistoryWidth(kanbanHistoryWidthFromPointer(event.clientX, active.right));
+  };
+  const endResize = (event: ReactPointerEvent<HTMLDivElement>) => {
+    const active = resizeRef.current;
+    if (!active || active.pointerId !== event.pointerId) return;
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    resizeRef.current = null;
+  };
+
+  if (chrome.collapsed) {
+    return <aside className="workspace workspace-collapsed kanban-history" aria-label={t('kanban.history')}><div className="workspace-collapsed-actions"><button type="button" className="workspace-rail-btn" title={t('kanban.historyExpand')} aria-label={t('kanban.historyExpand')} onClick={() => setKanbanHistoryCollapsed(false)}><ChevronLeft /></button></div></aside>;
   }
-  const markerTop = range.oldest == null || range.newest == null || events.length === 0 ? marker : kanbanHistoryRatio(range.oldest, range.newest, events[0].created_at);
-  return <aside className="kanban-history" aria-label={t('kanban.history')}>
-    <div className="kanban-history-main">
-      <div className="kanban-history-head">
-        <strong>{t('kanban.history')}</strong>
-        <button type="button" aria-label={t('kanban.historyCollapse')} onClick={onToggle}>{t('kanban.historyCollapse')}</button>
+
+  const markerTop = scrubbing || range.oldest == null || range.newest == null || events.length === 0 ? marker : kanbanHistoryRatio(range.oldest, range.newest, events[0].created_at);
+  const ticks = range.oldest == null || range.newest == null ? [] : kanbanHistoryTicks(range.oldest, range.newest);
+  return <>
+    <div className="sidebar-resize-handle workspace-resize-handle" role="separator" aria-label={t('kanban.historyResize')} aria-orientation="vertical" aria-valuemin={KANBAN_HISTORY_WIDTH_MIN} aria-valuemax={KANBAN_HISTORY_WIDTH_MAX} aria-valuenow={chrome.width} tabIndex={0} onPointerDown={beginResize} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize} onKeyDown={event => {
+      const next = kanbanHistoryWidthFromKey(chrome.width, event.key);
+      if (next === chrome.width) return;
+      event.preventDefault();
+      setKanbanHistoryWidth(next);
+    }} />
+    <aside className="workspace kanban-history" aria-label={t('kanban.history')}>
+      <header className="workspace-head"><span className="panel-title">{t('kanban.history')}</span><span /><button type="button" aria-label={t('kanban.historyCollapse')} onClick={() => setKanbanHistoryCollapsed(true)}><X /></button></header>
+      <div className="kanban-history-body">
+        <div className="kanban-history-list" ref={listRef} onScroll={onScroll}>
+          {events.map(item => <article key={item.id} className="kanban-history-item">
+            <span className="kanban-dot" data-status={item.status} />
+            <div className="kanban-history-copy">
+              <div className="kanban-history-title"><span>{item.title}</span>{kanbanHistoryShowsAgent(item.source) ? <em className="kanban-history-agent">Agent</em> : null}</div>
+              <time className="kanban-history-time" dateTime={new Date(item.created_at * 1000).toISOString()}>{kanbanHistoryClock(item.created_at)}</time>
+            </div>
+          </article>)}
+        </div>
+        <div className="kanban-history-rail" role="slider" tabIndex={0} aria-label={t('kanban.historyTimeline')} aria-orientation="vertical" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(markerTop * 100)} onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); stick.current = false; setScrubbing(true); setMarker(kanbanHistoryRailRatio(event.clientY, event.currentTarget.getBoundingClientRect().top, event.currentTarget.getBoundingClientRect().height)); }} onPointerMove={event => { if (event.buttons !== 1) return; setMarker(kanbanHistoryRailRatio(event.clientY, event.currentTarget.getBoundingClientRect().top, event.currentTarget.getBoundingClientRect().height)); }} onPointerUp={event => { void jump(kanbanHistoryRailRatio(event.clientY, event.currentTarget.getBoundingClientRect().top, event.currentTarget.getBoundingClientRect().height)); }} onKeyDown={event => {
+          const next = event.key === 'ArrowDown' ? marker + 0.08 : event.key === 'ArrowUp' ? marker - 0.08 : event.key === 'Home' ? 0 : event.key === 'End' ? 1 : null;
+          if (next == null) return;
+          event.preventDefault();
+          void jump(next);
+        }}>
+          <i />
+          <b style={{ top: `calc(16px + ${markerTop} * (100% - 32px))` }} />
+          {ticks.map(tick => {
+            const label = kanbanHistoryTickText(tick.time);
+            return <span key={tick.ratio} className="kanban-history-tick" style={{ top: `calc(16px + ${tick.ratio} * (100% - 32px))` }}><span>{label.day}</span><span>{label.clock}</span></span>;
+          })}
+        </div>
       </div>
-      <div className="kanban-history-list" ref={listRef} onScroll={onScroll}>
-        {events.map(item => <article key={item.id} className="kanban-history-item">
-          <span className="kanban-dot" data-status={item.status} />
-          <div className="kanban-history-copy">
-            <div className="kanban-history-title"><span>{item.title}</span>{kanbanHistoryShowsAgent(item.source) ? <em className="kanban-history-agent">Agent</em> : null}</div>
-            <time className="kanban-history-time" dateTime={new Date(item.created_at * 1000).toISOString()}>{kanbanHistoryClock(item.created_at)}</time>
-          </div>
-        </article>)}
-      </div>
-    </div>
-    <div className="kanban-history-rail" onPointerDown={event => { event.currentTarget.setPointerCapture(event.pointerId); railRatio(event); }} onPointerMove={event => { if (event.buttons === 1) railRatio(event); }} onPointerUp={event => {
-      if (range.oldest == null || range.newest == null) return;
-      void load(`?at=${kanbanHistoryTimeAt(range.oldest, range.newest, railRatio(event))}&limit=40`, 'replace');
-    }}>
-      <i />
-      <b style={{ top: `${markerTop * 100}%` }} />
-    </div>
-  </aside>;
+    </aside>
+  </>;
 }
 
 async function loadKanbanProjects(prefer = '') {
@@ -277,13 +392,7 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
   const [tagMenuOpen, setTagMenuOpen] = useState(false);
   const [tagInput, setTagInput] = useState('');
   const [sheetWidth, setSheetWidth] = useState(() => readKanbanSheetWidth(localStorage.getItem('kanbanSheetWidth')));
-  const [historyCollapsed, setHistoryCollapsed] = useState(() => {
-    const stored = localStorage.getItem('kanbanHistoryCollapsed');
-    if (stored === '1') return true;
-    if (stored === '0') return false;
-    return window.matchMedia('(max-width: 760px)').matches;
-  });
-  const [historyRevision, setHistoryRevision] = useState(0);
+  const historyChrome = useKanbanHistoryChrome();
   const tagMenuRef = useRef<HTMLDivElement>(null);
   const sheetWidthRef = useRef(sheetWidth);
   const resizeRef = useRef<{ pointerId: number; right: number } | null>(null);
@@ -341,7 +450,7 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
     setDraft(null);
     await loadBoard(projectId);
     await loadKanbanProjects(projectId);
-    setHistoryRevision(value => value + 1);
+    bumpKanbanHistory();
   };
 
   const deleteCard = async (id: string) => {
@@ -352,7 +461,7 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
     if (projectId) {
       await loadBoard(projectId);
       await loadKanbanProjects(projectId);
-      setHistoryRevision(value => value + 1);
+      bumpKanbanHistory();
     }
   };
   const loadCardDelegation = async (saId: string) => {
@@ -410,7 +519,7 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
     if (persisted.error) setStatus(persisted.error);
     else {
       await loadKanbanProjects(projectId);
-      setHistoryRevision(value => value + 1);
+      bumpKanbanHistory();
     }
   };
   const onResizeDown = (event: PointerEvent<HTMLButtonElement>) => {
@@ -453,12 +562,12 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
     setTagInput('');
   };
 
-  return <main className={`main-panel kanban-main${draft ? ' has-sheet' : ''}${historyCollapsed ? ' history-collapsed' : ''}`} onPointerUp={onPointerUp}>
+  return <main className={`main-panel kanban-main${draft ? ' has-sheet' : ''}`} onPointerUp={onPointerUp}>
     <header className="chat-header">
       {drawer}
       <div><h1>{t('nav.kanban')}</h1></div>
       <div className="kanban-toolbar">
-        <button type="button" aria-pressed={!historyCollapsed} onClick={() => setHistoryCollapsed(value => { const next = !value; localStorage.setItem('kanbanHistoryCollapsed', next ? '1' : '0'); return next; })}>{t('kanban.history')}</button>
+        <button type="button" aria-pressed={!historyChrome.collapsed} onClick={() => setKanbanHistoryCollapsed(!historyChrome.collapsed)}>{t('kanban.history')}</button>
         <button type="button" onClick={() => { setTagInput(''); setDraft({ title: '', body: '', tags: [], status: 'todo' }); }}>{t('kanban.newCard')}</button>
       </div>
     </header>
@@ -525,7 +634,6 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
       </form>}
       </div>
     </div>
-    {projectId ? <KanbanHistory projectId={projectId} revision={historyRevision} collapsed={historyCollapsed} onToggle={() => setHistoryCollapsed(value => { const next = !value; localStorage.setItem('kanbanHistoryCollapsed', next ? '1' : '0'); return next; })} /> : null}
     </div>
     {cardMenu && <div className="session-context-menu" role="menu" style={{ left: cardMenu.x, top: cardMenu.y }} onContextMenu={event => event.preventDefault()}>
       <button type="button" role="menuitem" onClick={() => { void openCardSession(cardMenu.saId); }}><MessageSquare /> {t('kanban.viewSession')}</button>

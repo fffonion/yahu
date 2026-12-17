@@ -18,7 +18,7 @@ import { sessionDisplayTitle, sessionHeaderTimes } from './sessionTime';
 import { latestSessionPreviewFromMessages, sessionPreviewForDisplay } from './sessionPreview';
 import { highlightSourceText } from './syntaxHighlight';
 import { buildHashRoute, getCurrentHashRoute, pushHashRoute, replaceHashRoute, type HashRoute } from './hashRoute';
-import { currentKanbanProjectId, KanbanPanel, KanbanSidebar } from './KanbanPanel';
+import { currentKanbanProjectId, KanbanHistoryAside, KanbanPanel, KanbanSidebar, useKanbanHistoryChrome } from './KanbanPanel';
 import { formatHexDump } from './hexViewer';
 import { areaPath, chartPoint, chartTooltipAlignment, chartTooltipLabel, chartTooltipPlacement, chartYAxisTicks, emptyTotals, finalizeTotals, fmtCompactAxisTick, fmtMoney, fmtPercent, fmtTokens, formatMetricValue, linePath, metricLabels, metricValue, modelChartBuckets, modelDailyMetricValues, modelHourlyMetricValues, modelPeriodTotals, periodSlice, periodSources, stackedAreaPath, usageModelLabel, type UsageDay, type UsageHour, type UsageInsights, type UsageMetric, type UsageModel, type UsageSource, type UsageTotals } from './insights';
 import { mergeTurnMetrics, normalizeChatMessage, readTurnMetrics } from './chatMessage';
@@ -2733,12 +2733,13 @@ export default function App() {
     }
     setNavMode(next, next === 'insights' || next === 'usage' || next === 'images' || next === 'terminal');
   };
+  const historyChrome = useKanbanHistoryChrome();
   const wideMode = mode !== 'chat';
   const activeCronJob = cronJobs.find((job) => jobId(job) === cronEditingId) || null;
 
   const activeSessionModelOverride = activeSessionId ? sessionModelOverrides[activeSessionId] : undefined;
   return (
-    <div className={`app-shell ${codeWrap ? 'code-wrap' : 'code-nowrap'} ${wideMode ? 'wide-mode' : ''} ${mode === 'usage' ? 'usage-mode' : ''} ${mode === 'images' ? 'image-mode' : ''} ${mode === 'skills' ? 'skills-mode' : ''} ${mode === 'memory' ? 'memory-mode' : ''} ${mode === 'kanban' ? 'kanban-mode' : ''} ${mobileNavModes.length === 0 ? 'mobile-nav-empty' : ''} ${sidebarCollapsed ? 'nav-collapsed' : ''} ${mode === 'chat' && workspaceCollapsed ? 'workspace-collapsed' : ''} ${mobileSidebarOpen ? 'mobile-sidebar-open' : ''} ${sidebarResizing ? 'sidebar-resizing' : ''}`} style={{ '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}>
+    <div className={`app-shell ${codeWrap ? 'code-wrap' : 'code-nowrap'} ${wideMode ? 'wide-mode' : ''} ${mode === 'usage' ? 'usage-mode' : ''} ${mode === 'images' ? 'image-mode' : ''} ${mode === 'skills' ? 'skills-mode' : ''} ${mode === 'memory' ? 'memory-mode' : ''} ${mode === 'kanban' ? 'kanban-mode' : ''} ${mobileNavModes.length === 0 ? 'mobile-nav-empty' : ''} ${sidebarCollapsed ? 'nav-collapsed' : ''} ${(mode === 'chat' && workspaceCollapsed) || (mode === 'kanban' && historyChrome.collapsed) ? 'workspace-collapsed' : ''} ${mobileSidebarOpen ? 'mobile-sidebar-open' : ''} ${sidebarResizing ? 'sidebar-resizing' : ''}`} style={{ '--sidebar-width': `${sidebarWidth}px`, '--workspace-width': `${historyChrome.width}px` } as React.CSSProperties}>
       <aside className={`sidebar ${sidebarCollapsed ? 'collapsed' : ''}`}>
         <div className="rail">
           <button className="rail-btn muted" onClick={() => setSidebarCollapsed((v) => !v)} title={sidebarCollapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar')}>{sidebarCollapsed ? <ChevronRight /> : <ChevronLeft />}</button>
@@ -2798,6 +2799,7 @@ export default function App() {
       {terminalMounted && <Suspense fallback={mode === 'terminal' ? <main className="main-panel terminal-main"><div className="terminal-loading">{t('terminal.loading')}</div></main> : null}><WebTerminal active={mode === 'terminal'} cwd={terminalCwd} theme={theme} onFontSizeChange={setTerminalFontSize} headerActions={<HeaderToolstrip theme={theme} setTheme={setTheme} mode={mode} onNavigateToSettings={() => setNavMode('settings')}><button type="button" className="icon-btn" aria-label={t('terminal.clear')} title={t('terminal.clear')} onClick={() => window.dispatchEvent(new CustomEvent('yahu-terminal-clear'))}><Eraser /></button><button type="button" className="icon-btn" aria-label={t('terminal.fontDecrease')} title={t('terminal.fontDecrease')} onClick={() => window.dispatchEvent(new CustomEvent('yahu-terminal-font', { detail: -1 }))}><Minus /></button><output className="terminal-font-size" aria-label={t('terminal.fontSize')}>{terminalFontSize}px</output><button type="button" className="icon-btn" aria-label={t('terminal.fontIncrease')} title={t('terminal.fontIncrease')} onClick={() => window.dispatchEvent(new CustomEvent('yahu-terminal-font', { detail: 1 }))}><Plus /></button><button type="button" className="icon-btn" aria-label={t('terminal.reconnect')} title={t('terminal.reconnect')} onClick={() => window.dispatchEvent(new CustomEvent('yahu-terminal-reconnect'))}><RefreshCw /></button></HeaderToolstrip>} /></Suspense>}
       {mode === 'settings' && <SettingsMain apiServerUrl={apiServerUrl} apiBase={apiBase} setApiBase={setApiBase} apiKey={apiKey} setApiKey={setApiKey} loadModels={loadModels} loadSessions={loadSessions} theme={theme} setTheme={setTheme} lang={lang} setLang={setLangState} followUpBehaviour={followUpBehaviour} setFollowUpBehaviour={setFollowUpBehaviour} composerEnterMode={composerEnterMode} setComposerEnterMode={setComposerEnterMode} codeWrap={codeWrap} setCodeWrap={setCodeWrap} mobileNavModes={mobileNavModes} setMobileNavModes={setMobileNavModes} showToast={showToast} />}
       {mode === 'kanban' && <KanbanPanel setStatus={setStatus} requestConfirm={requestConfirm} drawer={<MobileHeaderDrawerButton open={mobileSidebarOpen} onClick={toggleMobileSidebar} />} />}
+      {mode === 'kanban' && <KanbanHistoryAside />}
       <CustomDialog dialog={dialog} setDialog={setDialog} />
       <StatusToast message={toastMessage} />
       {mobileNavModes.length > 0 && <nav className="mobile-bottom-nav" aria-label={t('nav.mobile')}>

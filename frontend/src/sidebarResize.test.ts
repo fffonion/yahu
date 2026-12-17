@@ -34,7 +34,7 @@ describe('resizable shared left sidebar', () => {
     const source = app();
     expect(source).toContain("const SIDEBAR_WIDTH_KEY = 'sidebarWidth';");
     expect(source).toContain('const [sidebarWidth, setSidebarWidth] = useState(() => readSidebarWidth(localStorage.getItem(SIDEBAR_WIDTH_KEY)));');
-    expect(source).toContain("style={{ '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}");
+    expect(source).toContain("style={{ '--sidebar-width': `${sidebarWidth}px`, '--workspace-width': `${historyChrome.width}px` } as React.CSSProperties}");
     expect(source).toContain('className="sidebar-resize-handle"');
     expect(source).toContain("event.currentTarget.closest('.app-shell')");
     expect(source).toContain('role="separator"');

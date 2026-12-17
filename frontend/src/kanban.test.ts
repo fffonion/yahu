@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { applyKanbanDrop, kanbanAddTag, kanbanBoardTags, kanbanCardFace, kanbanCardKey, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanHistoryRatio, kanbanHistoryShowsAgent, kanbanHistoryTimeAt, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, readKanbanSheetWidth, type KanbanColumns } from './kanban';
+import { applyKanbanDrop, kanbanAddTag, kanbanBoardTags, kanbanCardFace, kanbanCardKey, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanHistoryRailRatio, kanbanHistoryRatio, kanbanHistoryShowsAgent, kanbanHistoryTicks, kanbanHistoryTimeAt, kanbanHistoryWidthFromKey, kanbanHistoryWidthFromPointer, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, readKanbanHistoryWidth, readKanbanSheetWidth, type KanbanColumns } from './kanban';
 
 describe('kanban board', () => {
   test('labels escalated without the misspelling', () => {
@@ -142,6 +142,22 @@ describe('kanban board', () => {
     expect(kanbanHistoryShowsAgent('Agent')).toBe(true);
     expect(kanbanHistoryShowsAgent(undefined)).toBe(false);
     expect(kanbanHistoryShowsAgent('api')).toBe(false);
+    expect(kanbanHistoryRailRatio(16, 0, 116)).toBe(0);
+    expect(kanbanHistoryRailRatio(100, 0, 116)).toBe(1);
+    expect(kanbanHistoryTicks(100, 500).map(tick => tick.time)).toEqual([500, 367, 233, 100]);
+    expect(kanbanHistoryWidthFromPointer(700, 1000)).toBe(300);
+    expect(kanbanHistoryWidthFromKey(320, 'ArrowLeft')).toBe(336);
+    expect(readKanbanHistoryWidth('nope')).toBe(320);
+    const panel = readFileSync(new URL('./KanbanPanel.tsx', import.meta.url), 'utf8');
+    const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+    expect(panel).toContain('workspace workspace-collapsed kanban-history');
+    expect(panel).toContain('workspace-rail-btn');
+    expect(panel).toContain('workspace-head');
+    expect(panel).toContain('workspace-resize-handle');
+    expect(panel).toContain('kanban-history-tick');
+    expect(panel).not.toContain('kanban-history-toggle');
+    expect(styles).toContain('.app-shell.kanban-mode{grid-template-columns:var(--sidebar-width) minmax(0,1fr) var(--workspace-width,320px)}');
+    expect(styles).toContain('.kanban-history-rail');
   });
 
   test('project menu renames before delete', () => {

@@ -207,6 +207,48 @@ export function kanbanHistoryRatio(oldest: number, newest: number, time: number)
   return Math.min(1, Math.max(0, (newest - time) / span));
 }
 
+export const KANBAN_HISTORY_WIDTH_DEFAULT = 320;
+export const KANBAN_HISTORY_WIDTH_MIN = 240;
+export const KANBAN_HISTORY_WIDTH_MAX = 560;
+const KANBAN_HISTORY_WIDTH_STEP = 16;
+
+export function clampKanbanHistoryWidth(value: number) {
+  if (!Number.isFinite(value)) return KANBAN_HISTORY_WIDTH_DEFAULT;
+  return Math.round(Math.max(KANBAN_HISTORY_WIDTH_MIN, Math.min(KANBAN_HISTORY_WIDTH_MAX, value)));
+}
+
+export function readKanbanHistoryWidth(value: string | null) {
+  if (value === null || value.trim() === '') return KANBAN_HISTORY_WIDTH_DEFAULT;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? clampKanbanHistoryWidth(parsed) : KANBAN_HISTORY_WIDTH_DEFAULT;
+}
+
+export function kanbanHistoryWidthFromPointer(clientX: number, shellRight: number) {
+  return clampKanbanHistoryWidth(shellRight - clientX);
+}
+
+export function kanbanHistoryWidthFromKey(currentWidth: number, key: string) {
+  if (key === 'ArrowLeft') return clampKanbanHistoryWidth(currentWidth + KANBAN_HISTORY_WIDTH_STEP);
+  if (key === 'ArrowRight') return clampKanbanHistoryWidth(currentWidth - KANBAN_HISTORY_WIDTH_STEP);
+  if (key === 'Home') return KANBAN_HISTORY_WIDTH_MIN;
+  if (key === 'End') return KANBAN_HISTORY_WIDTH_MAX;
+  return currentWidth;
+}
+
+export function kanbanHistoryRailRatio(clientY: number, top: number, height: number, inset = 16) {
+  const span = Math.max(1, height - inset * 2);
+  return Math.min(1, Math.max(0, (clientY - top - inset) / span));
+}
+
+export function kanbanHistoryTicks(oldest: number, newest: number, count = 4) {
+  if (!Number.isFinite(oldest) || !Number.isFinite(newest) || newest < oldest) return [];
+  const steps = Math.max(2, count);
+  return Array.from({ length: steps }, (_, index) => {
+    const ratio = index / (steps - 1);
+    return { ratio, time: kanbanHistoryTimeAt(oldest, newest, ratio) };
+  });
+}
+
 export function kanbanHistoryShowsAgent(source: string | null | undefined) {
   return source === 'Agent';
 }

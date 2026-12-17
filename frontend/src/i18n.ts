@@ -514,6 +514,8 @@ const translations: Record<string, Record<string, string>> = {
   'kanban.history': { en: 'History', 'zh-CN': '历史', 'zh-TW': '歷史', ja: '履歴' },
   'kanban.historyCollapse': { en: 'Collapse history', 'zh-CN': '收起历史', 'zh-TW': '收合歷史', ja: '履歴を折りたたむ' },
   'kanban.historyExpand': { en: 'Expand history', 'zh-CN': '展开历史', 'zh-TW': '展開歷史', ja: '履歴を開く' },
+  'kanban.historyResize': { en: 'Resize history', 'zh-CN': '调整历史宽度', 'zh-TW': '調整歷史寬度', ja: '履歴の幅を調整' },
+  'kanban.historyTimeline': { en: 'Jump to a time', 'zh-CN': '跳到时间', 'zh-TW': '跳到時間', ja: '時間へ移動' },
   'kanban.newProject': { en: 'New project', 'zh-CN': '新建项目', 'zh-TW': '新增專案', ja: 'プロジェクトを追加' },
   'kanban.editor': { en: 'Edit card', 'zh-CN': '编辑卡片', 'zh-TW': '編輯卡片', ja: 'カードを編集' },
   'kanban.field.title': { en: 'Title', 'zh-CN': '标题', 'zh-TW': '標題', ja: 'タイトル' },
