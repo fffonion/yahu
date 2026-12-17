@@ -44,6 +44,7 @@ async fn require_auth(
         || path.starts_with("/image-api")
         || path.starts_with("/image-files")
         || path.starts_with("/image-download")
+        || path.starts_with("/kanban")
     {
         return json_error(StatusCode::UNAUTHORIZED, "login required");
     }

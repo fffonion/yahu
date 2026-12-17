@@ -52,5 +52,7 @@ describe('hash route helpers', () => {
     expect(buildHashRoute({ mode: 'terminal' })).toBe('#/terminal');
     expect(buildHashRoute({ mode: 'terminal', cwd: 'src/backend' })).toBe('#/terminal/src%2Fbackend');
     expect(buildHashRoute({ mode: 'settings' })).toBe('#/settings');
+    expect(parseHashRoute('#/kanban')).toEqual({ mode: 'kanban' });
+    expect(buildHashRoute({ mode: 'kanban' })).toBe('#/kanban');
   });
 });

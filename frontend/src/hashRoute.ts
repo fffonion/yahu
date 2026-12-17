@@ -8,7 +8,8 @@ export type HashRoute =
   | { mode: 'usage' }
   | { mode: 'memory' }
   | { mode: 'terminal'; cwd?: string }
-  | { mode: 'settings' };
+  | { mode: 'settings' }
+  | { mode: 'kanban' };
 
 const decodePart = (value = '') => {
   try { return decodeURIComponent(value); }
@@ -36,6 +37,7 @@ export function parseHashRoute(hash: string): HashRoute {
     return { mode: 'skills' };
   }
   if (mode === 'settings') return { mode: 'settings' };
+  if (mode === 'kanban') return { mode: 'kanban' };
   return { mode: 'chat' };
 }
 

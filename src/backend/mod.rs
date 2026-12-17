@@ -389,7 +389,27 @@ pub async fn run() -> anyhow::Result<()> {
     tokio::spawn(run_vyceai_snapshot_collector(state.clone()));
     tokio::spawn(run_provider_daily_snapshot_collector(state.clone()));
 
-    let app = Router::new()
+    let mcp_listener =
+        kanban_mcp_bind(KANBAN_MCP_ADDR.parse().expect("kanban MCP address")).await?;
+    let mcp_state = state.clone();
+    tokio::spawn(async move {
+        if let Err(err) = axum::serve(mcp_listener, kanban_mcp_router(mcp_state)).await {
+            eprintln!("kanban MCP server stopped: {err}");
+        }
+    });
+
+    let app = app_router(state);
+    let listener = TcpListener::bind((args.host, args.port)).await?;
+    eprintln!(
+        "Hermes Headless WebUI listening on http://{}:{}",
+        args.host, args.port
+    );
+    axum::serve(listener, app).await?;
+    Ok(())
+}
+
+fn app_router(state: Arc<AppState>) -> Router {
+    Router::new()
         .route("/health", get(health))
         .route("/runtime-config", get(runtime_config))
         .route(
@@ -499,19 +519,25 @@ pub async fn run() -> anyhow::Result<()> {
         .route("/image-api/batch-delete", post(batch_delete))
         .route("/image-api/batch-download", post(batch_download))
         .route("/image-api/batch-mtime", post(batch_mtime))
+        .route(
+            "/kanban/projects",
+            get(list_kanban_projects).post(create_kanban_project),
+        )
+        .route("/kanban/projects/{project_id}", get(get_kanban_project))
+        .route(
+            "/kanban/projects/{project_id}/cards",
+            post(create_kanban_card),
+        )
+        .route(
+            "/kanban/projects/{project_id}/reorder",
+            post(reorder_kanban_column),
+        )
+        .route("/kanban/cards/{card_id}", patch(patch_kanban_card))
         .route("/hermes/{*path}", any(proxy_hermes))
         .fallback(static_assets)
         .layer(middleware::from_fn_with_state(state.clone(), require_auth))
         .layer(TraceLayer::new_for_http())
-        .with_state(state);
-
-    let listener = TcpListener::bind((args.host, args.port)).await?;
-    eprintln!(
-        "Hermes Headless WebUI listening on http://{}:{}",
-        args.host, args.port
-    );
-    axum::serve(listener, app).await?;
-    Ok(())
+        .with_state(state)
 }
 
 mod newapi;
@@ -533,4 +559,6 @@ include!("terminal.rs");
 include!("subagents.rs");
 include!("update.rs");
 include!("images.rs");
+include!("kanban.rs");
+include!("kanban_mcp.rs");
 include!("tests.rs");

@@ -1,0 +1,439 @@
+const KANBAN_MCP_VERSIONS: [&str; 3] = ["2025-06-18", "2025-03-26", "2024-11-05"];
+
+async fn kanban_mcp_http(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response<Body> {
+    let request: serde_json::Value = match serde_json::from_slice(&body) {
+        Ok(value) => value,
+        Err(_) => return kanban_mcp_error(serde_json::Value::Null, -32700, "parse error"),
+    };
+    let id = request.get("id").cloned().unwrap_or(serde_json::Value::Null);
+    let method = request.get("method").and_then(|value| value.as_str()).unwrap_or("");
+    if method == "initialize" {
+        return Json(serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": {
+                "protocolVersion": "2025-06-18",
+                "capabilities": {"tools": {}},
+                "serverInfo": {"name": "yahu-kanban", "version": "0.1.0"}
+            }
+        }))
+        .into_response();
+    }
+    if !kanban_mcp_version_ok(&headers) {
+        return StatusCode::BAD_REQUEST.into_response();
+    }
+    if method == "tools/list" {
+        return Json(serde_json::json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "result": {"tools": kanban_mcp_tools()}
+        }))
+        .into_response();
+    }
+    if method == "notifications/initialized" {
+        return StatusCode::ACCEPTED.into_response();
+    }
+    if method == "tools/call" {
+        return kanban_mcp_call(state, id, &request).await;
+    }
+    kanban_mcp_error(id, -32601, "method not found")
+}
+
+async fn kanban_mcp_call(
+    state: Arc<AppState>,
+    id: serde_json::Value,
+    request: &serde_json::Value,
+) -> Response<Body> {
+    let name = request
+        .pointer("/params/name")
+        .and_then(|value| value.as_str())
+        .unwrap_or("");
+    let arguments = request
+        .pointer("/params/arguments")
+        .cloned()
+        .unwrap_or_else(|| serde_json::json!({}));
+    if !["kanban_list", "kanban_read", "kanban_edit"].contains(&name) {
+        return kanban_mcp_error(id, -32602, "unknown tool");
+    }
+    if name == "kanban_edit"
+        && arguments
+            .get("action")
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .eq_ignore_ascii_case("delete")
+    {
+        return kanban_mcp_error(id, -32602, "delete is not allowed");
+    }
+    let tool = name.to_string();
+    let home = state.hermes_home.clone();
+    let result = tokio::task::spawn_blocking(move || match tool.as_str() {
+        "kanban_list" => kanban_mcp_list(&home, &arguments),
+        "kanban_read" => kanban_mcp_read(&home, &arguments),
+        "kanban_edit" => kanban_mcp_edit(&home, &arguments),
+        _ => Err("not implemented".to_string()),
+    })
+    .await;
+    match result {
+        Ok(Ok(value)) => kanban_mcp_result(id, value),
+        Ok(Err(message)) => kanban_mcp_error(id, -32602, &message),
+        Err(_) => kanban_mcp_error(id, -32603, "kanban task failed"),
+    }
+}
+
+fn kanban_mcp_list(home: &Path, args: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let project_id = args
+        .get("project_id")
+        .and_then(|value| value.as_str())
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "project_id required".to_string())?;
+    let status_values = args
+        .get("statuses")
+        .and_then(|value| value.as_array())
+        .ok_or_else(|| "statuses required".to_string())?;
+    if status_values.is_empty() {
+        return Err("statuses required".to_string());
+    }
+    let mut statuses = Vec::new();
+    for value in status_values {
+        let status = value
+            .as_str()
+            .ok_or_else(|| "unknown status".to_string())?;
+        kanban_require_status(status)?;
+        if !statuses.iter().any(|existing: &String| existing == status) {
+            statuses.push(status.to_string());
+        }
+    }
+    let limit = match args.get("limit") {
+        None => 10usize,
+        Some(value) => {
+            let limit = value
+                .as_u64()
+                .ok_or_else(|| "limit must be at most 100".to_string())?;
+            if limit > 100 {
+                return Err("limit must be at most 100".to_string());
+            }
+            if limit < 1 {
+                return Err("limit must be at least 1".to_string());
+            }
+            limit as usize
+        }
+    };
+    let conn = kanban_open(home)?;
+    let exists: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM projects WHERE id = ?1",
+            [project_id],
+            |row| row.get(0),
+        )
+        .map_err(|err| err.to_string())?;
+    if exists == 0 {
+        return Err("project not found".to_string());
+    }
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, title, tags_json, status, position, updated_at FROM cards WHERE project_id = ?1",
+        )
+        .map_err(|err| err.to_string())?;
+    let mut cards = stmt
+        .query_map([project_id], |row| {
+            let tags_json: String = row.get(2)?;
+            let tags: Vec<String> = serde_json::from_str(&tags_json).unwrap_or_default();
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                tags,
+                row.get::<_, String>(3)?,
+                row.get::<_, i64>(4)?,
+                row.get::<_, i64>(5)?,
+            ))
+        })
+        .map_err(|err| err.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| err.to_string())?;
+    drop(stmt);
+    cards.retain(|card| statuses.iter().any(|status| status == &card.3));
+    cards.sort_by(|left, right| {
+        let left_column = KANBAN_STATUSES
+            .iter()
+            .position(|status| *status == left.3)
+            .unwrap_or(usize::MAX);
+        let right_column = KANBAN_STATUSES
+            .iter()
+            .position(|status| *status == right.3)
+            .unwrap_or(usize::MAX);
+        left_column
+            .cmp(&right_column)
+            .then(left.4.cmp(&right.4))
+            .then(left.0.cmp(&right.0))
+    });
+    cards.truncate(limit);
+    let cards = cards
+        .into_iter()
+        .map(|(id, title, tags, status, _position, updated_at)| {
+            serde_json::json!({
+                "id": id,
+                "title": title,
+                "tags": tags,
+                "status": status,
+                "updated_at": updated_at
+            })
+        })
+        .collect::<Vec<_>>();
+    Ok(serde_json::json!({"cards": cards}))
+}
+
+fn kanban_mcp_read(home: &Path, args: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let ids = args
+        .get("ids")
+        .and_then(|value| value.as_array())
+        .ok_or_else(|| "ids required".to_string())?;
+    if ids.is_empty() || ids.len() > 50 {
+        return Err("ids must contain 1 to 50 cards".to_string());
+    }
+    let conn = kanban_open(home)?;
+    let mut cards = Vec::with_capacity(ids.len());
+    for value in ids {
+        let id = value
+            .as_str()
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| "invalid id".to_string())?;
+        let row: (String, String, String, String, String, String, i64) = conn
+            .query_row(
+                "SELECT id, project_id, title, body, tags_json, status, updated_at FROM cards WHERE id = ?1",
+                [id],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                        row.get(6)?,
+                    ))
+                },
+            )
+            .map_err(|_| "card not found".to_string())?;
+        let tags: Vec<String> = serde_json::from_str(&row.4).unwrap_or_default();
+        cards.push(serde_json::json!({
+            "id": row.0,
+            "project_id": row.1,
+            "title": row.2,
+            "body": row.3,
+            "tags": tags,
+            "status": row.5,
+            "updated_at": row.6
+        }));
+    }
+    Ok(serde_json::json!({"cards": cards}))
+}
+
+fn kanban_mcp_edit(home: &Path, args: &serde_json::Value) -> Result<serde_json::Value, String> {
+    if args.get("action").and_then(|value| value.as_str()).is_some_and(|action| {
+        action.eq_ignore_ascii_case("delete")
+            || action.eq_ignore_ascii_case("archive")
+            || action.eq_ignore_ascii_case("remove")
+    }) || ["delete", "archive", "remove"]
+        .iter()
+        .any(|key| args.get(*key).is_some())
+    {
+        return Err("delete is not allowed".to_string());
+    }
+    if args.get("action").is_some() || args.get("project").is_some() || args.get("card").is_some() {
+        return Err("unknown action".to_string());
+    }
+    let updates = args
+        .get("cards")
+        .and_then(|value| value.as_array())
+        .ok_or_else(|| "cards required".to_string())?;
+    if updates.is_empty() || updates.len() > 50 {
+        return Err("cards must contain 1 to 50 updates".to_string());
+    }
+    let mut conn = kanban_open(home)?;
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|err| err.to_string())?;
+    let mut cards = Vec::with_capacity(updates.len());
+    for update in updates {
+        let id = update
+            .get("id")
+            .and_then(|value| value.as_str())
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| "card id required".to_string())?;
+        let (project_id, old_status, old_title, old_body, old_tags_json): (
+            String,
+            String,
+            String,
+            String,
+            String,
+        ) = tx
+            .query_row(
+                "SELECT project_id, status, title, body, tags_json FROM cards WHERE id = ?1",
+                [id],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+            )
+            .map_err(|_| "card not found".to_string())?;
+        let title = match update.get("title") {
+            Some(value) => kanban_normalize_title(
+                value.as_str().ok_or_else(|| "title required".to_string())?,
+            )?,
+            None => old_title,
+        };
+        let body = match update.get("body") {
+            Some(value) => kanban_normalize_body(
+                value.as_str().ok_or_else(|| "invalid body".to_string())?,
+            )?,
+            None => old_body,
+        };
+        let tags = match update.get("tags") {
+            Some(value) => kanban_normalize_tags(value)?,
+            None => serde_json::from_str(&old_tags_json).unwrap_or_default(),
+        };
+        let status = match update.get("status") {
+            Some(value) => {
+                let status = value
+                    .as_str()
+                    .ok_or_else(|| "unknown status".to_string())?;
+                kanban_require_status(status)?;
+                status.to_string()
+            }
+            None => old_status.clone(),
+        };
+        let now = now_secs() as i64;
+        let tags_json = serde_json::to_string(&tags).map_err(|err| err.to_string())?;
+        tx.execute(
+            "UPDATE cards SET title = ?1, body = ?2, tags_json = ?3, updated_at = ?4 WHERE id = ?5",
+            rusqlite::params![title, body, tags_json, now, id],
+        )
+        .map_err(|err| err.to_string())?;
+        if status != old_status {
+            tx.execute(
+                "UPDATE cards SET status = ?1, position = ?2, updated_at = ?3 WHERE id = ?4",
+                rusqlite::params![status, i64::MAX, now, id],
+            )
+            .map_err(|err| err.to_string())?;
+            kanban_renumber(&tx, &project_id, &old_status)?;
+            kanban_renumber(&tx, &project_id, &status)?;
+        }
+        cards.push(serde_json::json!({
+            "id": id,
+            "project_id": project_id,
+            "title": title,
+            "body": body,
+            "tags": tags,
+            "status": status,
+            "updated_at": now
+        }));
+    }
+    tx.commit().map_err(|err| err.to_string())?;
+    Ok(serde_json::json!({"cards": cards}))
+}
+
+fn kanban_mcp_result(id: serde_json::Value, value: serde_json::Value) -> Response<Body> {
+    Json(serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "result": {
+            "content": [{"type": "text", "text": value.to_string()}],
+            "isError": false
+        }
+    }))
+    .into_response()
+}
+
+fn kanban_mcp_version_ok(headers: &HeaderMap) -> bool {
+    headers
+        .get("mcp-protocol-version")
+        .and_then(|value| value.to_str().ok())
+        .is_some_and(|version| KANBAN_MCP_VERSIONS.contains(&version))
+}
+
+fn kanban_mcp_tools() -> serde_json::Value {
+    serde_json::json!([
+        {
+            "name": "kanban_list",
+            "description": "List cards in selected statuses.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "project_id": {"type": "string", "description": "Board project identifier."},
+                    "statuses": {
+                        "type": "array",
+                        "items": {"type": "string", "enum": ["todo", "in_progress", "in_review", "done", "escalated", "cancelled"]},
+                        "description": "Required statuses to include."
+                    },
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Maximum cards. Defaults to 10."}
+                },
+                "required": ["project_id", "statuses"]
+            }
+        },
+        {
+            "name": "kanban_read",
+            "description": "Read one or more cards.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "ids": {"type": "array", "items": {"type": "string"}, "minItems": 1, "maxItems": 50, "description": "Card identifiers to read."}
+                },
+                "required": ["ids"]
+            }
+        },
+        {
+            "name": "kanban_edit",
+            "description": "Update one or more cards.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "cards": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 50,
+                        "description": "Card updates to apply.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "id": {"type": "string", "description": "Card identifier."},
+                                "title": {"type": "string", "description": "Replacement card title."},
+                                "body": {"type": "string", "description": "Replacement card details."},
+                                "tags": {"type": "array", "items": {"type": "string"}, "description": "Replacement tag list."},
+                                "status": {"type": "string", "description": "Replacement card status."}
+                            },
+                            "required": ["id"]
+                        }
+                    }
+                },
+                "required": ["cards"]
+            }
+        }
+    ])
+}
+
+fn kanban_mcp_error(id: serde_json::Value, code: i32, message: &str) -> Response<Body> {
+    Json(serde_json::json!({
+        "jsonrpc": "2.0",
+        "id": id,
+        "error": {"code": code, "message": message}
+    }))
+    .into_response()
+}
+
+const KANBAN_MCP_ADDR: &str = "127.0.0.1:9643";
+
+fn kanban_mcp_router(state: Arc<AppState>) -> Router {
+    Router::new()
+        .route("/mcp", post(kanban_mcp_http))
+        .with_state(state)
+}
+
+async fn kanban_mcp_bind(addr: std::net::SocketAddr) -> anyhow::Result<TcpListener> {
+    TcpListener::bind(addr).await.map_err(|err| {
+        anyhow::anyhow!(
+            "kanban MCP port {} is already in use: {err}",
+            addr.port()
+        )
+    })
+}

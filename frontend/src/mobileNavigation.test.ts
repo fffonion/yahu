@@ -14,6 +14,8 @@ describe('mobile navigation selection', () => {
     expect(result).toHaveLength(MOBILE_NAV_LIMIT);
     expect(MOBILE_NAV_LIMIT).toBe(7);
     expect(MOBILE_NAV_MODES).toContain('terminal');
+    expect(MOBILE_NAV_MODES).toContain('kanban');
+    expect(DEFAULT_MOBILE_NAV_MODES).not.toContain('kanban');
   });
 
   test('includes workspace in the default menu and migrates the previous default menu', () => {

@@ -1,0 +1,96 @@
+import { describe, expect, test } from 'bun:test';
+import { applyKanbanDrop, kanbanCardFace, kanbanColumnAtPointer, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanSelectedProject, kanbanStatusLabel } from './kanban';
+
+describe('kanban board', () => {
+  test('labels escalated without the misspelling', () => {
+    expect(kanbanStatusLabel('escalated')).toBe('Escalated');
+    expect(kanbanStatusLabel('escalated')).not.toContain('Esclated');
+  });
+
+  test('todo column label is TODO', () => {
+    expect(kanbanStatusLabel('todo')).toBe('TODO');
+    expect(kanbanStatusLabel('todo')).not.toBe('Todo');
+  });
+
+  test('cross-column pointer drop uses coordinates, not the captured event.target', () => {
+    const source = {
+      dataset: { status: 'todo' },
+      closest(selector: string) {
+        return selector === '[data-status]' ? source : null;
+      },
+    };
+    const card = {
+      closest(selector: string) {
+        return selector === '[data-status]' ? source : null;
+      },
+    };
+    const destination = {
+      dataset: { status: 'in_progress' },
+      closest(selector: string) {
+        return selector === '[data-status]' ? destination : null;
+      },
+    };
+    const event = { clientX: 480, clientY: 90, target: card };
+    expect(event.target.closest('[data-status]')?.dataset.status).toBe('todo');
+    expect(kanbanColumnAtPointer(event, (x, y) => (x === 480 && y === 90 ? destination : card))?.dataset.status).toBe('in_progress');
+  });
+
+  test('board cards expose title and tags only', () => {
+    const face = kanbanCardFace({ id: 'c1', title: 'Ship', body: 'secret', tags: ['alpha'], status: 'todo' });
+    expect(face).toEqual({ title: 'Ship', tags: ['alpha'] });
+    expect(face).not.toHaveProperty('body');
+  });
+
+  test('pointer drop moves a card without a drag library', () => {
+    const board = {
+      todo: [{ id: 'a', title: 'A', body: '', tags: [], status: 'todo' as const }],
+      in_progress: [{ id: 'b', title: 'B', body: '', tags: [], status: 'in_progress' as const }],
+    };
+    const next = applyKanbanDrop(board, { cardId: 'a', status: 'in_progress', beforeId: 'b' });
+    const moved = next.in_progress ?? [];
+    expect(moved.map(card => card.id)).toEqual(['a', 'b']);
+    expect(next.todo).toEqual([]);
+    expect(moved[0].status).toBe('in_progress');
+  });
+
+  test('failed drop persist restores the previous columns', async () => {
+    const previous = {
+      todo: [{ id: 'a', title: 'A', body: '', tags: [], status: 'todo' as const }],
+      in_progress: [{ id: 'b', title: 'B', body: '', tags: [], status: 'in_progress' as const }],
+    };
+    const next = applyKanbanDrop(previous, { cardId: 'a', status: 'in_progress', beforeId: 'b' });
+    const restored = await kanbanColumnsAfterPersist(previous, next, async () => {
+      throw new Error('save failed');
+    });
+    expect(restored.columns).toBe(previous);
+    expect(restored.error).toBe('save failed');
+    expect(next.in_progress?.map(card => card.id)).toEqual(['a', 'b']);
+    const saved = await kanbanColumnsAfterPersist(previous, next, async () => undefined);
+    expect(saved.columns).toBe(next);
+    expect(saved.error).toBeNull();
+  });
+
+  test('a drag does not open the editor', () => {
+    expect(kanbanDragOpensEditor(false)).toBe(true);
+    expect(kanbanDragOpensEditor(true)).toBe(false);
+  });
+
+  test('creating a project selects the top-level id and reloads the list', () => {
+    const response = { id: 'created', name: 'Roadmap' };
+    expect('project' in response).toBe(false);
+    const created = kanbanCreatedProject(response);
+    expect(created).toEqual({ id: 'created', reload: true });
+    const projects = [{ id: 'old', name: 'Old' }, { id: 'created', name: 'Roadmap' }];
+    expect(kanbanSelectedProject('old', projects, created.id)).toBe('created');
+    expect(kanbanSelectedProject('', projects, created.id)).toBe('created');
+  });
+
+  test('editor draft keeps title body tags and status', () => {
+    expect(kanbanEditorDraft({ id: 'c1', title: 'Ship', body: 'notes', tags: ['alpha'], status: 'escalated' })).toEqual({
+      title: 'Ship',
+      body: 'notes',
+      tags: 'alpha',
+      status: 'escalated',
+    });
+  });
+});

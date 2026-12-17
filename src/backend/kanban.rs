@@ -1,0 +1,550 @@
+const KANBAN_STATUSES: [&str; 6] = [
+    "todo",
+    "in_progress",
+    "in_review",
+    "done",
+    "escalated",
+    "cancelled",
+];
+
+fn kanban_open(home: &Path) -> Result<rusqlite::Connection, String> {
+    let dir = home.join("yahu");
+    std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
+    let path = dir.join("kanban.db");
+    let conn = rusqlite::Connection::open(&path).map_err(|err| err.to_string())?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))
+            .map_err(|err| err.to_string())?;
+    }
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS projects (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            created_at INTEGER NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS cards (
+            id TEXT PRIMARY KEY,
+            project_id TEXT NOT NULL REFERENCES projects(id),
+            title TEXT NOT NULL,
+            body TEXT NOT NULL,
+            tags_json TEXT NOT NULL,
+            status TEXT NOT NULL,
+            position INTEGER NOT NULL,
+            created_at INTEGER NOT NULL,
+            updated_at INTEGER NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS cards_project_status_position
+            ON cards(project_id, status, position);",
+    )
+    .map_err(|err| err.to_string())?;
+    Ok(conn)
+}
+
+fn kanban_new_id() -> Result<String, String> {
+    let mut bytes = [0u8; 16];
+    let mut file = std::fs::File::open("/dev/urandom").map_err(|err| err.to_string())?;
+    file.read_exact(&mut bytes).map_err(|err| err.to_string())?;
+    Ok(URL_SAFE_NO_PAD.encode(bytes))
+}
+
+fn kanban_create_project(home: &Path, name: &str) -> Result<serde_json::Value, String> {
+    let mut conn = kanban_open(home)?;
+    let id = kanban_new_id()?;
+    let created_at = now_secs() as i64;
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|err| err.to_string())?;
+    tx.execute(
+        "INSERT INTO projects (id, name, created_at) VALUES (?1, ?2, ?3)",
+        rusqlite::params![id, name, created_at],
+    )
+    .map_err(|err| err.to_string())?;
+    tx.commit().map_err(|err| err.to_string())?;
+    Ok(serde_json::json!({
+        "id": id,
+        "name": name,
+        "created_at": created_at
+    }))
+}
+
+fn kanban_require_status(status: &str) -> Result<(), String> {
+    if KANBAN_STATUSES.contains(&status) {
+        Ok(())
+    } else {
+        Err("unknown status".to_string())
+    }
+}
+
+fn kanban_normalize_tags(value: &serde_json::Value) -> Result<Vec<String>, String> {
+    let tags = value.as_array().ok_or_else(|| "invalid tags".to_string())?;
+    if tags.len() > 12 {
+        return Err("too many tags".to_string());
+    }
+    let mut normalized = Vec::with_capacity(tags.len());
+    for tag in tags {
+        let text = tag.as_str().ok_or_else(|| "invalid tag".to_string())?;
+        let trimmed = text.trim();
+        if trimmed.is_empty() {
+            return Err("empty tag".to_string());
+        }
+        if trimmed.chars().count() > 32 {
+            return Err("tag too long".to_string());
+        }
+        normalized.push(trimmed.to_string());
+    }
+    Ok(normalized)
+}
+
+fn kanban_normalize_title(value: &str) -> Result<String, String> {
+    let title = value.trim();
+    if title.is_empty() {
+        return Err("title required".to_string());
+    }
+    if title.chars().count() > 200 {
+        return Err("title too long".to_string());
+    }
+    Ok(title.to_string())
+}
+
+fn kanban_normalize_body(value: &str) -> Result<String, String> {
+    if value.chars().count() > 20_000 {
+        return Err("body too long".to_string());
+    }
+    Ok(value.to_string())
+}
+
+fn kanban_create_card(
+    home: &Path,
+    project_id: &str,
+    title: &str,
+    body: &str,
+    status: &str,
+    tags: &[String],
+) -> Result<serde_json::Value, String> {
+    let mut conn = kanban_open(home)?;
+    let id = kanban_new_id()?;
+    let now = now_secs() as i64;
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|err| err.to_string())?;
+    let exists: i64 = tx
+        .query_row(
+            "SELECT COUNT(*) FROM projects WHERE id = ?1",
+            [project_id],
+            |row| row.get(0),
+        )
+        .map_err(|err| err.to_string())?;
+    if exists == 0 {
+        return Err("project not found".to_string());
+    }
+    kanban_require_status(status)?;
+    let tags_json = serde_json::to_string(tags).map_err(|err| err.to_string())?;
+    tx.execute(
+        "INSERT INTO cards (
+            id, project_id, title, body, tags_json, status, position, created_at, updated_at
+        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, -1, ?7, ?7)",
+        rusqlite::params![id, project_id, title, body, tags_json, status, now],
+    )
+    .map_err(|err| err.to_string())?;
+    kanban_renumber(&tx, project_id, status)?;
+    tx.commit().map_err(|err| err.to_string())?;
+    Ok(serde_json::json!({
+        "id": id,
+        "project_id": project_id,
+        "title": title,
+        "body": body,
+        "tags": tags,
+        "status": status,
+        "position": 0,
+        "created_at": now,
+        "updated_at": now
+    }))
+}
+
+fn kanban_get_project(home: &Path, project_id: &str) -> Result<serde_json::Value, String> {
+    let conn = kanban_open(home)?;
+    let (name, created_at): (String, i64) = conn
+        .query_row(
+            "SELECT name, created_at FROM projects WHERE id = ?1",
+            [project_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(|err| err.to_string())?;
+    let mut stmt = conn
+        .prepare(
+            "SELECT id, project_id, title, body, tags_json, status, position, created_at, updated_at
+             FROM cards WHERE project_id = ?1 ORDER BY position, id",
+        )
+        .map_err(|err| err.to_string())?;
+    let cards = stmt
+        .query_map([project_id], |row| {
+            let tags: String = row.get(4)?;
+            Ok(serde_json::json!({
+                "id": row.get::<_, String>(0)?,
+                "project_id": row.get::<_, String>(1)?,
+                "title": row.get::<_, String>(2)?,
+                "body": row.get::<_, String>(3)?,
+                "tags": serde_json::from_str::<Vec<String>>(&tags).unwrap_or_default(),
+                "status": row.get::<_, String>(5)?,
+                "position": row.get::<_, i64>(6)?,
+                "created_at": row.get::<_, i64>(7)?,
+                "updated_at": row.get::<_, i64>(8)?
+            }))
+        })
+        .map_err(|err| err.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| err.to_string())?;
+    let columns = KANBAN_STATUSES
+        .iter()
+        .map(|status| {
+            let column_cards: Vec<_> = cards
+                .iter()
+                .filter(|card| card["status"] == *status)
+                .cloned()
+                .collect();
+            serde_json::json!({ "status": status, "cards": column_cards })
+        })
+        .collect::<Vec<_>>();
+    Ok(serde_json::json!({
+        "id": project_id,
+        "name": name,
+        "created_at": created_at,
+        "columns": columns
+    }))
+}
+
+fn kanban_json(result: Result<serde_json::Value, String>) -> Response<Body> {
+    match result {
+        Ok(value) => Json(value).into_response(),
+        Err(message) => json_error(StatusCode::BAD_REQUEST, &message),
+    }
+}
+
+async fn list_kanban_projects(State(state): State<Arc<AppState>>) -> Response<Body> {
+    let home = state.hermes_home.clone();
+    let result = tokio::task::spawn_blocking(move || kanban_list_projects(&home)).await;
+    kanban_json(result.unwrap_or_else(|_| Err("kanban task failed".to_string())))
+}
+
+fn kanban_list_projects(home: &Path) -> Result<serde_json::Value, String> {
+    let conn = kanban_open(home)?;
+    let mut stmt = conn
+        .prepare("SELECT id, name, created_at FROM projects ORDER BY created_at DESC, id DESC")
+        .map_err(|err| err.to_string())?;
+    let projects = stmt
+        .query_map([], |row| {
+            Ok(serde_json::json!({
+                "id": row.get::<_, String>(0)?,
+                "name": row.get::<_, String>(1)?,
+                "created_at": row.get::<_, i64>(2)?,
+            }))
+        })
+        .map_err(|err| err.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| err.to_string())?;
+    Ok(serde_json::json!({"projects": projects}))
+}
+
+async fn create_kanban_project(
+    State(state): State<Arc<AppState>>,
+    Json(body): Json<serde_json::Value>,
+) -> Response<Body> {
+    let name = body
+        .get("name")
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .to_string();
+    let home = state.hermes_home.clone();
+    let result = tokio::task::spawn_blocking(move || kanban_create_project(&home, &name)).await;
+    kanban_json(result.unwrap_or_else(|_| Err("kanban task failed".to_string())))
+}
+
+async fn create_kanban_card(
+    State(state): State<Arc<AppState>>,
+    AxumPath(project_id): AxumPath<String>,
+    Json(body): Json<serde_json::Value>,
+) -> Response<Body> {
+    let title = match kanban_normalize_title(
+        body.get("title").and_then(|value| value.as_str()).unwrap_or(""),
+    ) {
+        Ok(title) => title,
+        Err(message) => return json_error(StatusCode::BAD_REQUEST, &message),
+    };
+    let card_body = match kanban_normalize_body(
+        body.get("body").and_then(|value| value.as_str()).unwrap_or(""),
+    ) {
+        Ok(card_body) => card_body,
+        Err(message) => return json_error(StatusCode::BAD_REQUEST, &message),
+    };
+    let status = body
+        .get("status")
+        .and_then(|value| value.as_str())
+        .unwrap_or("todo")
+        .to_string();
+    let tags = match body.get("tags") {
+        Some(value) => match kanban_normalize_tags(value) {
+            Ok(tags) => tags,
+            Err(message) => return json_error(StatusCode::BAD_REQUEST, &message),
+        },
+        None => Vec::new(),
+    };
+    let home = state.hermes_home.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        kanban_create_card(&home, &project_id, &title, &card_body, &status, &tags)
+    })
+    .await;
+    kanban_json(result.unwrap_or_else(|_| Err("kanban task failed".to_string())))
+}
+
+async fn patch_kanban_card(
+    State(state): State<Arc<AppState>>,
+    AxumPath(card_id): AxumPath<String>,
+    Json(body): Json<serde_json::Value>,
+) -> Response<Body> {
+    let home = state.hermes_home.clone();
+    let result = tokio::task::spawn_blocking(move || kanban_patch_card(&home, &card_id, &body)).await;
+    kanban_json(result.unwrap_or_else(|_| Err("kanban task failed".to_string())))
+}
+
+fn kanban_patch_card(
+    home: &Path,
+    card_id: &str,
+    body: &serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let mut conn = kanban_open(home)?;
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|err| err.to_string())?;
+    let (project_id, old_status): (String, String) = tx
+        .query_row(
+            "SELECT project_id, status FROM cards WHERE id = ?1",
+            [card_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(|_| "card not found".to_string())?;
+    let next_title = match body.get("title") {
+        Some(value) => Some(kanban_normalize_title(
+            value.as_str().ok_or_else(|| "title required".to_string())?,
+        )?),
+        None => None,
+    };
+    let next_body = match body.get("body") {
+        Some(value) => Some(kanban_normalize_body(
+            value.as_str().ok_or_else(|| "invalid body".to_string())?,
+        )?),
+        None => None,
+    };
+    let mut current_status = old_status.clone();
+    if let Some(status_value) = body.get("status") {
+        let status = status_value
+            .as_str()
+            .ok_or_else(|| "unknown status".to_string())?;
+        kanban_require_status(status)?;
+        if status != old_status {
+            tx.execute(
+                "UPDATE cards SET status = ?1, position = ?2, updated_at = ?3 WHERE id = ?4",
+                rusqlite::params![status, i64::MAX, now_secs() as i64, card_id],
+            )
+            .map_err(|err| err.to_string())?;
+            kanban_renumber(&tx, &project_id, &old_status)?;
+            kanban_renumber(&tx, &project_id, status)?;
+            current_status = status.to_string();
+        }
+    }
+    let tags = if let Some(value) = body.get("tags") {
+        let tags = kanban_normalize_tags(value)?;
+        let tags_json = serde_json::to_string(&tags).map_err(|err| err.to_string())?;
+        tx.execute(
+            "UPDATE cards SET tags_json = ?1, updated_at = ?2 WHERE id = ?3",
+            rusqlite::params![tags_json, now_secs() as i64, card_id],
+        )
+        .map_err(|err| err.to_string())?;
+        tags
+    } else {
+        let tags_json: String = tx
+            .query_row("SELECT tags_json FROM cards WHERE id = ?1", [card_id], |row| {
+                row.get(0)
+            })
+            .map_err(|err| err.to_string())?;
+        serde_json::from_str(&tags_json).unwrap_or_default()
+    };
+    if let Some(title) = &next_title {
+        tx.execute(
+            "UPDATE cards SET title = ?1, updated_at = ?2 WHERE id = ?3",
+            rusqlite::params![title, now_secs() as i64, card_id],
+        )
+        .map_err(|err| err.to_string())?;
+    }
+    if let Some(card_body) = &next_body {
+        tx.execute(
+            "UPDATE cards SET body = ?1, updated_at = ?2 WHERE id = ?3",
+            rusqlite::params![card_body, now_secs() as i64, card_id],
+        )
+        .map_err(|err| err.to_string())?;
+    }
+    let (title, card_body): (String, String) = tx
+        .query_row(
+            "SELECT title, body FROM cards WHERE id = ?1",
+            [card_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(|err| err.to_string())?;
+    if let Some(ids) = body.get("ids") {
+        kanban_apply_ids(&tx, &project_id, &current_status, ids)?;
+    }
+    tx.commit().map_err(|err| err.to_string())?;
+    Ok(serde_json::json!({
+        "id": card_id,
+        "project_id": project_id,
+        "title": title,
+        "body": card_body,
+        "tags": tags
+    }))
+}
+
+fn kanban_apply_ids(
+    tx: &rusqlite::Transaction<'_>,
+    project_id: &str,
+    status: &str,
+    ids_value: &serde_json::Value,
+) -> Result<(), String> {
+    let values = ids_value
+        .as_array()
+        .ok_or_else(|| "column ids must match exactly".to_string())?;
+    let ids = values
+        .iter()
+        .map(|value| {
+            value
+                .as_str()
+                .map(str::to_string)
+                .ok_or_else(|| "column ids must match exactly".to_string())
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let mut stmt = tx
+        .prepare("SELECT id FROM cards WHERE project_id = ?1 AND status = ?2")
+        .map_err(|err| err.to_string())?;
+    let existing = stmt
+        .query_map(rusqlite::params![project_id, status], |row| row.get::<_, String>(0))
+        .map_err(|err| err.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| err.to_string())?;
+    drop(stmt);
+    let mut left = existing;
+    let mut right = ids.clone();
+    left.sort();
+    right.sort();
+    if left != right || right.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err("column ids must match exactly".to_string());
+    }
+    for (index, id) in ids.iter().enumerate() {
+        tx.execute(
+            "UPDATE cards SET position = ?1 WHERE id = ?2 AND project_id = ?3 AND status = ?4",
+            rusqlite::params![index as i64, id, project_id, status],
+        )
+        .map_err(|err| err.to_string())?;
+    }
+    Ok(())
+}
+
+fn kanban_renumber(
+    tx: &rusqlite::Transaction<'_>,
+    project_id: &str,
+    status: &str,
+) -> Result<(), String> {
+    let mut stmt = tx
+        .prepare("SELECT id FROM cards WHERE project_id = ?1 AND status = ?2 ORDER BY position, id")
+        .map_err(|err| err.to_string())?;
+    let ids = stmt
+        .query_map(rusqlite::params![project_id, status], |row| {
+            row.get::<_, String>(0)
+        })
+        .map_err(|err| err.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| err.to_string())?;
+    drop(stmt);
+    for (index, id) in ids.iter().enumerate() {
+        tx.execute(
+            "UPDATE cards SET position = ?1 WHERE id = ?2",
+            rusqlite::params![index as i64, id],
+        )
+        .map_err(|err| err.to_string())?;
+    }
+    Ok(())
+}
+
+fn kanban_reorder(
+    home: &Path,
+    project_id: &str,
+    status: &str,
+    ids: &[String],
+) -> Result<serde_json::Value, String> {
+    kanban_require_status(status)?;
+    let mut conn = kanban_open(home)?;
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|err| err.to_string())?;
+    let mut stmt = tx
+        .prepare("SELECT id FROM cards WHERE project_id = ?1 AND status = ?2")
+        .map_err(|err| err.to_string())?;
+    let existing = stmt
+        .query_map(rusqlite::params![project_id, status], |row| {
+            row.get::<_, String>(0)
+        })
+        .map_err(|err| err.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| err.to_string())?;
+    drop(stmt);
+    let mut left = existing.clone();
+    let mut right = ids.to_vec();
+    left.sort();
+    right.sort();
+    if left != right || right.windows(2).any(|pair| pair[0] == pair[1]) {
+        return Err("column ids must match exactly".to_string());
+    }
+    for (index, id) in ids.iter().enumerate() {
+        tx.execute(
+            "UPDATE cards SET position = ?1 WHERE id = ?2 AND project_id = ?3 AND status = ?4",
+            rusqlite::params![index as i64, id, project_id, status],
+        )
+        .map_err(|err| err.to_string())?;
+    }
+    tx.commit().map_err(|err| err.to_string())?;
+    Ok(serde_json::json!({"status": status, "ids": ids}))
+}
+
+async fn reorder_kanban_column(
+    State(state): State<Arc<AppState>>,
+    AxumPath(project_id): AxumPath<String>,
+    Json(body): Json<serde_json::Value>,
+) -> Response<Body> {
+    let status = body
+        .get("status")
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .to_string();
+    let ids = body
+        .get("ids")
+        .and_then(|value| value.as_array())
+        .map(|values| {
+            values
+                .iter()
+                .filter_map(|value| value.as_str().map(str::to_string))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    let home = state.hermes_home.clone();
+    let result = tokio::task::spawn_blocking(move || kanban_reorder(&home, &project_id, &status, &ids))
+        .await;
+    kanban_json(result.unwrap_or_else(|_| Err("kanban task failed".to_string())))
+}
+
+async fn get_kanban_project(
+    State(state): State<Arc<AppState>>,
+    AxumPath(project_id): AxumPath<String>,
+) -> Response<Body> {
+    let home = state.hermes_home.clone();
+    let result = tokio::task::spawn_blocking(move || kanban_get_project(&home, &project_id)).await;
+    kanban_json(result.unwrap_or_else(|_| Err("kanban task failed".to_string())))
+}

@@ -20,4 +20,5 @@ mod tests {
     include!("tests/subagents.rs");
     include!("tests/terminal.rs");
     include!("tests/images.rs");
+    include!("tests/kanban.rs");
 }

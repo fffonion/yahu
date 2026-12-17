@@ -12,6 +12,7 @@ export const MOBILE_NAV_MODES = [
   'memory',
   'workspace',
   'terminal',
+  'kanban',
 ] as const;
 
 export type MobileNavMode = typeof MOBILE_NAV_MODES[number];
