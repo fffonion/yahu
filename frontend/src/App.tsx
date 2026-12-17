@@ -1,5 +1,5 @@
 import React, { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowUp, Bot, Brain, CalendarClock, Camera, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChartNoAxesColumnIncreasing, Circle as SelectionMark, CircleHelp, Clock3, Code, Copy, Download, Eraser, Eye, FileText, Folder, Globe, GripVertical, History, Home, Image as ImageIcon, Info, Kanban, Layers, Lightbulb, LineChart, List, Maximize2, MessageSquare, Minimize2, Minus, MoreVertical, Network, Palette, Paperclip, Pause, Pencil, Pin, PinOff, Play, PlayCircle as PlayMark, Plus, Puzzle, RefreshCw, Repeat, Save, Search, Send, Server, Settings, SlidersHorizontal, Square, Star, Terminal, Trash2, Turtle, UserRound, Users, Video, Volume2, X } from 'lucide-react';
+import { ArrowUp, Bot, Brain, CalendarClock, Camera, CheckSquare, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ChartNoAxesColumnIncreasing, Circle as SelectionMark, CircleHelp, Clock3, Code, Copy, Download, Eraser, Eye, FileText, Folder, Globe, GripVertical, History, Home, Image as ImageIcon, Info, Layers, Lightbulb, LineChart, List, Maximize2, MessageSquare, Minimize2, Minus, MoreVertical, Network, Palette, Paperclip, Pause, Pencil, Pin, PinOff, Play, PlayCircle as PlayMark, Plus, Columns3, Puzzle, RefreshCw, Repeat, Save, Search, Send, Server, Settings, SlidersHorizontal, Square, Star, Terminal, Trash2, Turtle, UserRound, Users, Video, Volume2, X } from 'lucide-react';
 import { buildChatInputWithAttachments } from './attachmentPayload';
 import { buildChatRequestBody } from './chatRequest';
 import { normalizeReasoningEffort, REASONING_EFFORTS, sessionReasoningEffort, type ReasoningEffort } from './reasoningEffort';
@@ -2741,7 +2741,7 @@ export default function App() {
           <button className={`rail-btn nav-images ${mode === 'images' ? 'active' : ''}`} onClick={() => setNavMode('images', true)} title={t('nav.images')}><ImageIcon /></button>
           <button className={`rail-btn nav-workspace ${mode === 'workspace' ? 'active' : ''}`} onClick={() => { setNavMode('workspace'); loadWorkspace(workspacePath); }} title={t('nav.workspace')}><Folder /></button>
           <button className={`rail-btn nav-terminal ${mode === 'terminal' ? 'active' : ''}`} onClick={() => setNavMode('terminal', true)} title={t('nav.terminal')}><Terminal /></button>
-          <button className={`rail-btn nav-kanban ${mode === 'kanban' ? 'active' : ''}`} onClick={() => setNavMode('kanban')} title={t('nav.kanban')}><Kanban /></button>
+          <button className={`rail-btn nav-kanban ${mode === 'kanban' ? 'active' : ''}`} onClick={() => setNavMode('kanban')} title={t('nav.kanban')}><Columns3 /></button>
           <button className={`rail-btn nav-settings ${mode === 'settings' ? 'active' : ''}`} onClick={() => setNavMode('settings')} title={t('nav.settings')}><Settings /></button>
         </div>
         {!sidebarCollapsed && <div className="left-body">
@@ -2847,7 +2847,7 @@ function mobileNavIcon(mode: MobileNavMode) {
     case 'workspace': return <Folder />;
     case 'skills': return <Puzzle />;
     case 'terminal': return <Terminal />;
-    case 'kanban': return <Kanban />;
+    case 'kanban': return <Columns3 />;
   }
 }
 function MobileHeaderDrawerButton({ open, onClick }: { open: boolean; onClick: () => void }) {

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Kanban, Plus, Trash2 } from 'lucide-react';
+import { Columns3, Plus, Trash2 } from 'lucide-react';
 import { t } from './i18n';
 import {
   KANBAN_SHEET_MAX,
@@ -30,7 +30,7 @@ import {
   type KanbanStatus,
 } from './kanban';
 
-type Project = { id: string; name: string };
+type Project = { id: string; name: string; in_progress?: number; in_review?: number; todo?: number };
 type Draft = ReturnType<typeof kanbanEditorDraft> & { id?: string };
 type Selection = { projects: Project[]; projectId: string };
 
@@ -97,7 +97,7 @@ export function KanbanSidebar({ setStatus, closeMobileSidebar, requestConfirm }:
   };
   return <>
     <div className="cron-sidebar-head">
-      <div><h2>{t('kanban.project')}</h2><p>{projects.length}</p></div>
+      <div><h2>{t('kanban.project')}</h2></div>
       <button type="button" className="new-chat-btn" aria-label={t('kanban.newProject')} onClick={() => {
         const name = window.prompt(t('kanban.project'));
         if (!name) return;
@@ -108,9 +108,9 @@ export function KanbanSidebar({ setStatus, closeMobileSidebar, requestConfirm }:
       }}><Plus size={16} /></button>
     </div>
     <div className="cron-sidebar-list" aria-label={t('kanban.project')}>
-      {projects.map(project => <button type="button" key={project.id} className={`cron-sidebar-row ${project.id === projectId ? 'active' : ''}`} onClick={() => { publishSelection({ projects, projectId: project.id }); closeMobileSidebar(); }} onContextMenu={event => { event.preventDefault(); setProjectMenu({ x: event.clientX, y: event.clientY, id: project.id }); }}>
-        <Kanban size={16} />
-        <span className="session-text"><span className="session-title">{project.name}</span></span>
+      {projects.map(project => <button type="button" key={project.id} className={`cron-sidebar-row kanban-project-row ${project.id === projectId ? 'active' : ''}`} onClick={() => { publishSelection({ projects, projectId: project.id }); closeMobileSidebar(); }} onContextMenu={event => { event.preventDefault(); setProjectMenu({ x: event.clientX, y: event.clientY, id: project.id }); }}>
+        <Columns3 className="kanban-project-icon" size={16} />
+        <span className="session-text"><span className="session-title">{project.name}</span><span className="session-preview kanban-project-counts"><i className={`kanban-count-dot live${(project.in_progress ?? 0) > 0 ? ' is-live' : ''}`} /><b>{project.in_progress ?? 0}</b><i className="kanban-count-dot review" /><b>{project.in_review ?? 0}</b><i className="kanban-count-dot todo" /><b>{project.todo ?? 0}</b></span></span>
       </button>)}
     </div>
     {projectMenu && createPortal(<div className="session-context-menu" role="menu" style={{ left: projectMenu.x, top: projectMenu.y }} onContextMenu={event => event.preventDefault()}>
@@ -175,6 +175,7 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
     else await kanbanJson(`/kanban/projects/${projectId}/cards`, { method: 'POST', body: JSON.stringify(payload) });
     setDraft(null);
     await loadBoard(projectId);
+    await loadKanbanProjects(projectId);
   };
 
   const deleteCard = async (id: string) => {
@@ -182,7 +183,10 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
     if (!await requestConfirm(t('kanban.delete'), t('kanban.deleteConfirm'), true)) return;
     await kanbanJson(`/kanban/cards/${id}`, { method: 'DELETE' });
     if (draft?.id === id) setDraft(null);
-    if (projectId) await loadBoard(projectId);
+    if (projectId) {
+      await loadBoard(projectId);
+      await loadKanbanProjects(projectId);
+    }
   };
 
   const onPointerUp = async (event: PointerEvent) => {
@@ -209,6 +213,7 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
     const persisted = await kanbanColumnsAfterPersist(previous, next, () => kanbanJson(`/kanban/cards/${cardId}`, { method: 'PATCH', body: JSON.stringify({ status, ids }) }));
     setColumns(persisted.columns);
     if (persisted.error) setStatus(persisted.error);
+    else await loadKanbanProjects(projectId);
   };
   const onResizeDown = (event: PointerEvent<HTMLButtonElement>) => {
     if (event.button !== 0) return;

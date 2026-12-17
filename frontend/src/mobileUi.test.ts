@@ -261,7 +261,7 @@ describe('mobile WebUI layout and touch affordances', () => {
     expect(styles).toContain('.session-searchbar{grid-template-columns:38px minmax(0,1fr) 38px;gap:6px;margin-bottom:6px}');
     expect(styles).toContain('.new-chat-btn,.session-filter-btn{width:38px;height:38px}');
     expect(styles).toContain('.filter{height:38px;min-height:38px;padding:0 10px;font-size:12px}');
-    expect(styles).toContain('.session-item{min-height:54px;padding:7px 8px;gap:6px;align-items:center}');
+    expect(styles).toContain('.session-item,.kanban-project-row{min-height:54px;padding:7px 8px;gap:6px;align-items:center}');
     expect(styles).toContain('.session-text{gap:2px}.session-preview{font-size:11px}');
   });
 

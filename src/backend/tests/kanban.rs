@@ -1640,3 +1640,40 @@
         assert!(message.contains(&port.to_string()), "{message}");
         assert_eq!(KANBAN_MCP_ADDR, "127.0.0.1:9643");
     }
+
+    #[tokio::test]
+    async fn kanban_project_list_counts_open_columns() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(test_app_state(String::new(), temp.path()));
+        let project = kanban_response_json(
+            create_kanban_project(
+                State(state.clone()),
+                Json(serde_json::json!({"name": "Counts"})),
+            )
+            .await,
+        )
+        .await;
+        let project_id = project["id"].as_str().unwrap();
+        for (title, status) in [
+            ("a", "in_progress"),
+            ("b", "in_progress"),
+            ("c", "in_review"),
+            ("d", "todo"),
+            ("e", "done"),
+        ] {
+            kanban_response_json(
+                create_kanban_card(
+                    State(state.clone()),
+                    AxumPath(project_id.to_string()),
+                    Json(serde_json::json!({"title": title, "status": status})),
+                )
+                .await,
+            )
+            .await;
+        }
+        let listed = kanban_response_json(list_kanban_projects(State(state)).await).await;
+        let row = &listed["projects"][0];
+        assert_eq!(row["in_progress"], 2);
+        assert_eq!(row["in_review"], 1);
+        assert_eq!(row["todo"], 1);
+    }

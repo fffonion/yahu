@@ -231,7 +231,16 @@ async fn list_kanban_projects(State(state): State<Arc<AppState>>) -> Response<Bo
 fn kanban_list_projects(home: &Path) -> Result<serde_json::Value, String> {
     let conn = kanban_open(home)?;
     let mut stmt = conn
-        .prepare("SELECT id, name, created_at FROM projects ORDER BY created_at DESC, id DESC")
+        .prepare(
+            "SELECT p.id, p.name, p.created_at,
+                    COALESCE(SUM(CASE WHEN c.status = 'in_progress' THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN c.status = 'in_review' THEN 1 ELSE 0 END), 0),
+                    COALESCE(SUM(CASE WHEN c.status = 'todo' THEN 1 ELSE 0 END), 0)
+             FROM projects p
+             LEFT JOIN cards c ON c.project_id = p.id
+             GROUP BY p.id, p.name, p.created_at
+             ORDER BY p.created_at DESC, p.id DESC",
+        )
         .map_err(|err| err.to_string())?;
     let projects = stmt
         .query_map([], |row| {
@@ -239,6 +248,9 @@ fn kanban_list_projects(home: &Path) -> Result<serde_json::Value, String> {
                 "id": row.get::<_, String>(0)?,
                 "name": row.get::<_, String>(1)?,
                 "created_at": row.get::<_, i64>(2)?,
+                "in_progress": row.get::<_, i64>(3)?,
+                "in_review": row.get::<_, i64>(4)?,
+                "todo": row.get::<_, i64>(5)?,
             }))
         })
         .map_err(|err| err.to_string())?
