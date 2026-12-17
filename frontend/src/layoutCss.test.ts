@@ -93,5 +93,9 @@ describe('sidebar session list css', () => {
     expect(css).toContain('.kanban-project-counts{display:flex;align-items:center;gap:16px;color:var(--muted);min-height:calc(17 / 12 * 1em);overflow:visible;padding-left:14px}.kanban-count-pair{display:inline-flex;align-items:center;gap:4px;overflow:visible}');
     expect(css).toContain('.kanban-count-dot.live.is-live::after{content:"";position:absolute;inset:-3px;border-radius:99px;background:var(--kanban-live);animation:kanban-live-pulse 2.2s ease-out infinite}');
     expect(css).toContain('.rail-btn.nav-kanban.active{--rail-accent:var(--kanban-accent)!important}');
+    expect(css).not.toContain('.rail-btn.nav-kanban{color:var(--kanban-accent)}');
+    expect(css).not.toContain('.kanban-main .chat-header{min-height:52px');
+    expect(css).toContain('.kanban-filters input,.kanban-tag-trigger{height:36px;padding:0 12px;border:1px solid var(--border);border-radius:var(--radius-md);background:var(--surface-2);color:var(--text);font-size:13px}');
+    expect(css).not.toContain('border-radius:999px;background:var(--surface);color:var(--text);font-size:12px}');
   });
 });

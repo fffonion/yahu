@@ -8,6 +8,7 @@ import {
   KANBAN_STATUSES,
   applyKanbanDrop,
   kanbanAddTag,
+  kanbanBoardTags,
   kanbanCardFace,
   kanbanCardKey,
   kanbanCardMatches,
@@ -128,9 +129,11 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
   const [dropStatus, setDropStatus] = useState<string | null>(null);
   const [cardMenu, setCardMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const [titleQuery, setTitleQuery] = useState('');
-  const [tagQuery, setTagQuery] = useState('');
+  const [selectedTags, setSelectedTags] = useState<string[]>([]);
+  const [tagMenuOpen, setTagMenuOpen] = useState(false);
   const [tagInput, setTagInput] = useState('');
   const [sheetWidth, setSheetWidth] = useState(() => readKanbanSheetWidth(localStorage.getItem('kanbanSheetWidth')));
+  const tagMenuRef = useRef<HTMLDivElement>(null);
   const sheetWidthRef = useRef(sheetWidth);
   const resizeRef = useRef<{ pointerId: number; right: number } | null>(null);
   const dragOrigin = useRef({ x: 0, y: 0, moved: false });
@@ -167,6 +170,17 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
     window.addEventListener('pointerdown', close);
     return () => window.removeEventListener('pointerdown', close);
   }, [cardMenu]);
+  useEffect(() => {
+    if (!tagMenuOpen) return;
+    const close = (event: Event) => {
+      const target = event.target as Node | null;
+      if (target && tagMenuRef.current?.contains(target)) return;
+      setTagMenuOpen(false);
+    };
+    window.addEventListener('pointerdown', close);
+    return () => window.removeEventListener('pointerdown', close);
+  }, [tagMenuOpen]);
+  useEffect(() => { setSelectedTags([]); setTagMenuOpen(false); }, [projectId]);
 
   const saveDraft = async () => {
     if (!draft || !projectId) return;
@@ -243,6 +257,12 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
     setSheetWidth(next);
     localStorage.setItem('kanbanSheetWidth', String(next));
   };
+  const toggleTag = (tag: string) => {
+    const key = tag.toLowerCase();
+    setSelectedTags(current => current.some(item => item.toLowerCase() === key) ? current.filter(item => item.toLowerCase() !== key) : [...current, tag]);
+  };
+  const boardTags = kanbanBoardTags(Object.values(columns).flat());
+  const cardQuery = { title: titleQuery, tags: selectedTags };
   const addDraftTag = () => {
     if (!draft) return;
     setDraft({ ...draft, tags: kanbanAddTag(draft.tags, tagInput) });
@@ -254,21 +274,29 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
       {drawer}
       <div><h1>{t('nav.kanban')}</h1></div>
       <div className="kanban-toolbar">
-        <input aria-label={t('kanban.searchTitle')} placeholder={t('kanban.searchTitle')} value={titleQuery} onChange={event => setTitleQuery(event.target.value)} />
-        <input aria-label={t('kanban.searchTag')} placeholder={t('kanban.searchTag')} value={tagQuery} onChange={event => setTagQuery(event.target.value)} />
         <button type="button" onClick={() => { setTagInput(''); setDraft({ title: '', body: '', tags: [], status: 'todo' }); }}>{t('kanban.newCard')}</button>
       </div>
     </header>
     <div className="kanban-stage">
+      <div className="kanban-filters">
+        <input aria-label={t('kanban.searchTitle')} placeholder={t('kanban.searchTitle')} value={titleQuery} onChange={event => setTitleQuery(event.target.value)} />
+        <div className="kanban-tag-filter" ref={tagMenuRef}>
+          <button type="button" className="kanban-tag-trigger" aria-haspopup="listbox" aria-expanded={tagMenuOpen} onClick={() => setTagMenuOpen(open => !open)}>{selectedTags.length ? selectedTags.join('、') : t('kanban.searchTag')}</button>
+          {tagMenuOpen && <div className="kanban-tag-menu" role="listbox" aria-multiselectable="true" aria-label={t('kanban.searchTag')}>
+            {boardTags.length === 0 ? <span className="kanban-tag-empty">{t('kanban.noTags')}</span> : boardTags.map(tag => <button type="button" role="option" key={tag} aria-selected={selectedTags.some(item => item.toLowerCase() === tag.toLowerCase())} aria-pressed={selectedTags.some(item => item.toLowerCase() === tag.toLowerCase())} onClick={() => toggleTag(tag)}>{tag}</button>)}
+          </div>}
+        </div>
+      </div>
+      <div className="kanban-board-wrap">
       <section className="kanban-board" aria-label={t('nav.kanban')}>
         {KANBAN_STATUSES.map(status => <div key={status} className={dropStatus === status ? 'kanban-column is-drop' : 'kanban-column'} data-status={status}>
           <div className="kanban-column-head">
             <span className="kanban-dot" data-status={status} />
             <h2>{kanbanStatusLabel(status)}</h2>
-            <span className="kanban-count">{(columns[status] ?? []).filter(card => kanbanCardMatches(card, { title: titleQuery, tag: tagQuery })).length}</span>
+            <span className="kanban-count">{(columns[status] ?? []).filter(card => kanbanCardMatches(card, cardQuery)).length}</span>
             <button type="button" className="kanban-add" aria-label={t('kanban.newCard')} onClick={() => { setTagInput(''); setDraft({ title: '', body: '', tags: [], status }); }}>+</button>
           </div>
-          {(columns[status] ?? []).filter(card => kanbanCardMatches(card, { title: titleQuery, tag: tagQuery })).map(card => {
+          {(columns[status] ?? []).filter(card => kanbanCardMatches(card, cardQuery)).map(card => {
             const face = kanbanCardFace(card);
             return <article key={card.id} className={dragging === card.id ? 'kanban-card is-dragging' : 'kanban-card'} data-card-id={card.id} style={dragging === card.id ? { transform: `translate(${dragOffset.x}px, ${dragOffset.y}px)` } : undefined} onPointerDown={event => {
               if (event.button !== 0) return;
@@ -285,7 +313,7 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
             }} onClick={() => { if (!kanbanDragOpensEditor(dragOrigin.current.moved)) { dragOrigin.current.moved = false; return; } setTagInput(''); setDraft({ ...kanbanEditorDraft(card), id: card.id }); }} onContextMenu={event => { event.preventDefault(); setCardMenu({ x: event.clientX, y: event.clientY, id: card.id }); }}>
               <span className="kanban-key">{kanbanCardKey(card.id)}</span>
               <strong>{face.title}</strong>
-              {face.tags.length > 0 && <div className="kanban-tags">{face.tags.map(tag => <button type="button" key={tag} className="kanban-tag" data-tone={kanbanTagTone(tag)} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); setTagQuery(tag); }}>{tag}</button>)}</div>}
+              {face.tags.length > 0 && <div className="kanban-tags">{face.tags.map(tag => <button type="button" key={tag} className="kanban-tag" data-tone={kanbanTagTone(tag)} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); toggleTag(tag); }}>{tag}</button>)}</div>}
             </article>;
           })}
         </div>)}
@@ -307,6 +335,7 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
           <button type="submit">{t('dialog.save')}</button>
         </div>
       </form>}
+      </div>
     </div>
     {cardMenu && <div className="session-context-menu" role="menu" style={{ left: cardMenu.x, top: cardMenu.y }} onContextMenu={event => event.preventDefault()}>
       <button type="button" role="menuitem" className="danger" onClick={() => deleteCard(cardMenu.id).catch(err => setStatus(err.message))}><Trash2 /> {t('kanban.delete')}</button>

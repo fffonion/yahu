@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { applyKanbanDrop, kanbanAddTag, kanbanCardFace, kanbanCardKey, kanbanCardMatches, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, readKanbanSheetWidth, type KanbanColumns } from './kanban';
+import { applyKanbanDrop, kanbanAddTag, kanbanBoardTags, kanbanCardFace, kanbanCardKey, kanbanCardMatches, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, readKanbanSheetWidth, type KanbanColumns } from './kanban';
 
 describe('kanban board', () => {
   test('labels escalated without the misspelling', () => {
@@ -108,9 +108,10 @@ describe('kanban board', () => {
 
   test('title and tag filters apply together', () => {
     const card = { title: 'Ship the board', tags: ['alpha', 'beta'] };
-    expect(kanbanCardMatches(card, { title: 'ship', tag: 'alp' })).toBe(true);
-    expect(kanbanCardMatches(card, { title: 'ship', tag: 'missing' })).toBe(false);
+    expect(kanbanCardMatches(card, { title: 'ship', tags: ['alpha', 'missing'] })).toBe(true);
+    expect(kanbanCardMatches(card, { title: 'ship', tags: ['missing'] })).toBe(false);
     expect(kanbanCardMatches(card, {})).toBe(true);
+    expect(kanbanBoardTags([card, { tags: [' Alpha ', 'gamma'] }, { tags: [] }])).toEqual(['alpha', 'beta', 'gamma']);
   });
 
   test('sheet width follows the left edge and stays clamped', () => {

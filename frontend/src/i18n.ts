@@ -512,6 +512,7 @@ const translations: Record<string, Record<string, string>> = {
   'kanban.field.tags': { en: 'Tags', 'zh-CN': '标签', 'zh-TW': '標籤', ja: 'タグ' },
   'kanban.searchTitle': { en: 'Search title', 'zh-CN': '搜索标题', 'zh-TW': '搜尋標題', ja: 'タイトル検索' },
   'kanban.searchTag': { en: 'Filter tag', 'zh-CN': '筛选标签', 'zh-TW': '篩選標籤', ja: 'タグで絞る' },
+  'kanban.noTags': { en: 'No tags', 'zh-CN': '没有标签', 'zh-TW': '沒有標籤', ja: 'タグなし' },
   'kanban.addTag': { en: 'Add tag', 'zh-CN': '添加标签', 'zh-TW': '新增標籤', ja: 'タグを追加' },
   'kanban.removeTag': { en: 'Remove tag', 'zh-CN': '移除标签', 'zh-TW': '移除標籤', ja: 'タグを削除' },
   'kanban.resize': { en: 'Resize editor', 'zh-CN': '调整宽度', 'zh-TW': '調整寬度', ja: '幅を調整' },

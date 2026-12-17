@@ -149,11 +149,25 @@ export function kanbanTagTone(tag: string) {
   return hash % KANBAN_TAG_TONES;
 }
 
-export function kanbanCardMatches(card: { title: string; tags: string[] }, query: { title?: string; tag?: string }) {
+export function kanbanBoardTags(cards: { tags: string[] }[]) {
+  const seen = new Map<string, string>();
+  for (const card of cards) {
+    for (const raw of card.tags) {
+      const tag = raw.trim();
+      const key = tag.toLowerCase();
+      if (key && !seen.has(key)) seen.set(key, tag);
+    }
+  }
+  return [...seen.values()].sort((a, b) => a.localeCompare(b));
+}
+
+export function kanbanCardMatches(card: { title: string; tags: string[] }, query: { title?: string; tag?: string; tags?: string[] }) {
   const title = (query.title ?? '').trim().toLowerCase();
-  const tag = (query.tag ?? '').trim().toLowerCase();
   const titleOk = !title || card.title.toLowerCase().includes(title);
-  const tagOk = !tag || card.tags.some(item => item.toLowerCase().includes(tag));
+  const selected = (query.tags ?? []).map(item => item.trim().toLowerCase()).filter(Boolean);
+  const tagOk = selected.length
+    ? selected.some(tag => card.tags.some(item => item.toLowerCase() === tag))
+    : !(query.tag ?? '').trim() || card.tags.some(item => item.toLowerCase().includes((query.tag ?? '').trim().toLowerCase()));
   return titleOk && tagOk;
 }
 
