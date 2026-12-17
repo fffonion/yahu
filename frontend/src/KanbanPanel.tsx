@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type PointerEvent, type ReactNode } from 'react';
+import { Kanban, Plus, Trash2 } from 'lucide-react';
 import { t } from './i18n';
 import {
   KANBAN_STATUSES,
   applyKanbanDrop,
   kanbanCardFace,
   kanbanCardKey,
-  kanbanColumnAtPointer,
+  kanbanColumnFromRects,
   kanbanColumnsAfterPersist,
   kanbanCreatedProject,
   kanbanDragMoved,
@@ -22,6 +23,25 @@ import {
 
 type Project = { id: string; name: string };
 type Draft = ReturnType<typeof kanbanEditorDraft> & { id?: string };
+type Selection = { projects: Project[]; projectId: string };
+
+let selection: Selection = { projects: [], projectId: '' };
+const selectionListeners = new Set<() => void>();
+
+function publishSelection(next: Selection) {
+  selection = next;
+  selectionListeners.forEach(listener => listener());
+}
+
+function useKanbanSelection() {
+  return useSyncExternalStore(
+    listener => {
+      selectionListeners.add(listener);
+      return () => selectionListeners.delete(listener);
+    },
+    () => selection,
+  );
+}
 
 async function kanbanJson(url: string, init?: RequestInit) {
   const res = await fetch(url, { headers: { 'Content-Type': 'application/json' }, ...init });
@@ -30,32 +50,63 @@ async function kanbanJson(url: string, init?: RequestInit) {
   return body;
 }
 
-export function KanbanPanel({ setStatus }: { setStatus: (value: string) => void }) {
-  const [projects, setProjects] = useState<Project[]>([]);
-  const [projectId, setProjectId] = useState('');
+async function loadKanbanProjects(prefer = '') {
+  const body = await kanbanJson('/kanban/projects');
+  const projects = (body.projects || []) as Project[];
+  publishSelection({
+    projects,
+    projectId: kanbanSelectedProject(prefer || selection.projectId, projects, prefer),
+  });
+}
+
+function columnRects() {
+  return [...document.querySelectorAll<HTMLElement>('.kanban-column')].map(node => {
+    const rect = node.getBoundingClientRect();
+    return { status: node.dataset.status || '', left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, node };
+  });
+}
+
+export function KanbanSidebar({ setStatus, closeMobileSidebar }: { setStatus: (value: string) => void; closeMobileSidebar: () => void }) {
+  const { projects, projectId } = useKanbanSelection();
+  useEffect(() => { loadKanbanProjects().catch(err => setStatus(err.message)); }, [setStatus]);
+  return <>
+    <div className="cron-sidebar-head">
+      <div><h2>{t('kanban.project')}</h2><p>{projects.length}</p></div>
+      <button type="button" className="new-chat-btn" aria-label={t('kanban.newProject')} onClick={() => {
+        const name = window.prompt(t('kanban.project'));
+        if (!name) return;
+        kanbanJson('/kanban/projects', { method: 'POST', body: JSON.stringify({ name }) }).then(body => {
+          const created = kanbanCreatedProject(body);
+          return created.reload ? loadKanbanProjects(created.id) : undefined;
+        }).then(() => closeMobileSidebar()).catch(err => setStatus(err.message));
+      }}><Plus size={16} /></button>
+    </div>
+    <div className="cron-sidebar-list" aria-label={t('kanban.project')}>
+      {projects.map(project => <button type="button" key={project.id} className={`cron-sidebar-row ${project.id === projectId ? 'active' : ''}`} onClick={() => { publishSelection({ projects, projectId: project.id }); closeMobileSidebar(); }}>
+        <Kanban size={16} />
+        <span className="session-text"><span className="session-title">{project.name}</span></span>
+      </button>)}
+    </div>
+  </>;
+}
+
+export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: (value: string) => void; requestConfirm: (title: string, message: string, danger?: boolean) => Promise<boolean>; drawer?: ReactNode }) {
+  const { projectId } = useKanbanSelection();
   const [columns, setColumns] = useState<KanbanColumns>({});
   const [draft, setDraft] = useState<Draft | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
+  const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
+  const [dropStatus, setDropStatus] = useState<string | null>(null);
+  const [cardMenu, setCardMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   const dragOrigin = useRef({ x: 0, y: 0, moved: false });
 
-  const loadProjects = useCallback(async (prefer = '') => {
-    const body = await kanbanJson('/kanban/projects');
-    const next = body.projects as Project[];
-    setProjects(next);
-    setProjectId(current => kanbanSelectedProject(current, next, prefer));
-  }, []);
-
-  const loadBoard = useCallback(async (id: string) => {
-    if (!id) return;
-    const body = await kanbanJson(`/kanban/projects/${id}`);
+  const loadBoard = (id: string) => kanbanJson(`/kanban/projects/${id}`).then(body => {
     const next: KanbanColumns = {};
-    for (const column of body.columns as { status: KanbanStatus; cards: KanbanCard[] }[]) next[column.status] = column.cards;
+    for (const column of (body.columns || []) as { status: KanbanStatus; cards: KanbanCard[] }[]) next[column.status] = column.cards;
     setColumns(next);
-  }, []);
+  });
 
-  useEffect(() => { loadProjects().catch(err => setStatus(err.message)); }, [loadProjects, setStatus]);
-  useEffect(() => { if (projectId) loadBoard(projectId).catch(err => setStatus(err.message)); }, [projectId, loadBoard, setStatus]);
-
+  useEffect(() => { if (projectId) loadBoard(projectId).catch(err => setStatus(err.message)); }, [projectId, setStatus]);
   useEffect(() => {
     if (!draft) return;
     const onKey = (event: KeyboardEvent) => {
@@ -68,6 +119,16 @@ export function KanbanPanel({ setStatus }: { setStatus: (value: string) => void 
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
   }, [draft]);
+  useEffect(() => {
+    if (!cardMenu) return;
+    const close = (event: Event) => {
+      const target = event.target as Element | null;
+      if (target?.closest('.session-context-menu')) return;
+      setCardMenu(null);
+    };
+    window.addEventListener('pointerdown', close);
+    return () => window.removeEventListener('pointerdown', close);
+  }, [cardMenu]);
 
   const saveDraft = async () => {
     if (!draft || !projectId) return;
@@ -78,18 +139,31 @@ export function KanbanPanel({ setStatus }: { setStatus: (value: string) => void 
     await loadBoard(projectId);
   };
 
+  const deleteCard = async (id: string) => {
+    setCardMenu(null);
+    if (!await requestConfirm(t('kanban.delete'), t('kanban.deleteConfirm'), true)) return;
+    await kanbanJson(`/kanban/cards/${id}`, { method: 'DELETE' });
+    if (draft?.id === id) setDraft(null);
+    if (projectId) await loadBoard(projectId);
+  };
+
   const onPointerUp = async (event: PointerEvent) => {
     if (!dragging) return;
     const cardId = dragging;
+    const moved = dragOrigin.current.moved;
     setDragging(null);
-    const column = kanbanColumnAtPointer(event, (x, y) => document.elementFromPoint(x, y)) as HTMLElement | null;
-    const status = column?.dataset.status as KanbanStatus | undefined;
-    if (!status) return;
-    const rects = [...column!.querySelectorAll<HTMLElement>('[data-card-id]')].map(node => {
+    setDragOffset({ x: 0, y: 0 });
+    setDropStatus(null);
+    if (!moved) return;
+    const rects = columnRects();
+    const status = kanbanColumnFromRects(event.clientX, event.clientY, rects) as KanbanStatus | null;
+    const column = rects.find(item => item.status === status)?.node;
+    if (!status || !column) return;
+    const cards = [...column.querySelectorAll<HTMLElement>('[data-card-id]')].map(node => {
       const rect = node.getBoundingClientRect();
       return { id: node.dataset.cardId || '', top: rect.top, height: rect.height };
     }).filter(item => item.id && item.id !== cardId);
-    const beforeId = kanbanDropTarget(event.clientY, rects);
+    const beforeId = kanbanDropTarget(event.clientY, cards);
     const previous = columns;
     const next = applyKanbanDrop(columns, { cardId, status, beforeId });
     setColumns(next);
@@ -100,26 +174,16 @@ export function KanbanPanel({ setStatus }: { setStatus: (value: string) => void 
   };
 
   return <main className={`main-panel kanban-main${draft ? ' has-sheet' : ''}`} onPointerUp={onPointerUp}>
-    <header className="chat-header header-no-drawer">
+    <header className="chat-header">
+      {drawer}
       <div><h1>{t('nav.kanban')}</h1><span>{t('kanban.summary')}</span></div>
       <div className="kanban-toolbar">
-        <select className="kanban-project" aria-label={t('kanban.project')} value={projectId} onChange={event => setProjectId(event.target.value)}>
-          {projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}
-        </select>
         <button type="button" onClick={() => setDraft({ title: '', body: '', tags: '', status: 'todo' })}>{t('kanban.newCard')}</button>
-        <button type="button" onClick={() => {
-          const name = window.prompt(t('kanban.project'));
-          if (!name) return;
-          kanbanJson('/kanban/projects', { method: 'POST', body: JSON.stringify({ name }) }).then(body => {
-            const created = kanbanCreatedProject(body);
-            return created.reload ? loadProjects(created.id) : undefined;
-          }).catch(err => setStatus(err.message));
-        }}>{t('kanban.newProject')}</button>
       </div>
     </header>
     <div className="kanban-stage">
       <section className="kanban-board" aria-label={t('nav.kanban')}>
-        {KANBAN_STATUSES.map(status => <div key={status} className="kanban-column" data-status={status}>
+        {KANBAN_STATUSES.map(status => <div key={status} className={dropStatus === status ? 'kanban-column is-drop' : 'kanban-column'} data-status={status}>
           <div className="kanban-column-head">
             <span className="kanban-dot" data-status={status} />
             <h2>{kanbanStatusLabel(status)}</h2>
@@ -128,7 +192,19 @@ export function KanbanPanel({ setStatus }: { setStatus: (value: string) => void 
           </div>
           {(columns[status] ?? []).map(card => {
             const face = kanbanCardFace(card);
-            return <article key={card.id} className={dragging === card.id ? 'kanban-card is-dragging' : 'kanban-card'} data-card-id={card.id} onPointerDown={event => { dragOrigin.current = { x: event.clientX, y: event.clientY, moved: false }; setDragging(card.id); event.currentTarget.setPointerCapture(event.pointerId); }} onPointerMove={event => { if (kanbanDragMoved(dragOrigin.current, { x: event.clientX, y: event.clientY })) dragOrigin.current.moved = true; }} onClick={() => { if (!kanbanDragOpensEditor(dragOrigin.current.moved)) { dragOrigin.current.moved = false; return; } setDraft({ ...kanbanEditorDraft(card), id: card.id }); }}>
+            return <article key={card.id} className={dragging === card.id ? 'kanban-card is-dragging' : 'kanban-card'} data-card-id={card.id} style={dragging === card.id ? { transform: `translate(${dragOffset.x}px, ${dragOffset.y}px)` } : undefined} onPointerDown={event => {
+              if (event.button !== 0) return;
+              dragOrigin.current = { x: event.clientX, y: event.clientY, moved: false };
+              setDragging(card.id);
+              setDragOffset({ x: 0, y: 0 });
+              event.currentTarget.setPointerCapture(event.pointerId);
+            }} onPointerMove={event => {
+              if (dragging !== card.id) return;
+              if (kanbanDragMoved(dragOrigin.current, { x: event.clientX, y: event.clientY })) dragOrigin.current.moved = true;
+              if (!dragOrigin.current.moved) return;
+              setDragOffset({ x: event.clientX - dragOrigin.current.x, y: event.clientY - dragOrigin.current.y });
+              setDropStatus(kanbanColumnFromRects(event.clientX, event.clientY, columnRects()));
+            }} onClick={() => { if (!kanbanDragOpensEditor(dragOrigin.current.moved)) { dragOrigin.current.moved = false; return; } setDraft({ ...kanbanEditorDraft(card), id: card.id }); }} onContextMenu={event => { event.preventDefault(); setCardMenu({ x: event.clientX, y: event.clientY, id: card.id }); }}>
               <span className="kanban-key">{kanbanCardKey(card.id)}</span>
               <strong>{face.title}</strong>
               {face.tags.length > 0 && <div className="kanban-tags">{face.tags.map(tag => <span key={tag}>{tag}</span>)}</div>}
@@ -153,5 +229,8 @@ export function KanbanPanel({ setStatus }: { setStatus: (value: string) => void 
         </div>
       </form>}
     </div>
+    {cardMenu && <div className="session-context-menu" role="menu" style={{ left: cardMenu.x, top: cardMenu.y }} onContextMenu={event => event.preventDefault()}>
+      <button type="button" role="menuitem" onClick={() => deleteCard(cardMenu.id).catch(err => setStatus(err.message))}><Trash2 /> {t('kanban.delete')}</button>
+    </div>}
   </main>;
 }

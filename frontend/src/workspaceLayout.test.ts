@@ -128,7 +128,7 @@ describe('workspace page file tree layout', () => {
 
   test('mobile drawer remains enabled on the workspace route so the file tree is reachable', () => {
     const source = app();
-    expect(source).toContain("const hasMobileDrawer = (mode: Mode) => mode === 'chat' || mode === 'cron' || mode === 'workspace' || mode === 'skills';");
+    expect(source).toContain("const hasMobileDrawer = (mode: Mode) => mode === 'chat' || mode === 'cron' || mode === 'workspace' || mode === 'skills' || mode === 'kanban';");
     expect(source).toContain('MobileHeaderDrawerButton');
     expect(source).toContain('workspace-drawer-content');
     expect(source).toContain('workspace-mobile-close');

@@ -499,6 +499,8 @@ const translations: Record<string, Record<string, string>> = {
   'nav.terminal': { en: 'Terminal', 'zh-CN': '终端', 'zh-TW': '終端機', ja: 'ターミナル' },
   'nav.kanban': { en: 'Kanban', 'zh-CN': '看板', 'zh-TW': '看板', ja: 'カンバン' },
   'kanban.summary': { en: 'Local board', 'zh-CN': '本地看板', 'zh-TW': '本地看板', ja: 'ローカルボード' },
+  'kanban.delete': { en: 'Delete card', 'zh-CN': '删除卡片', 'zh-TW': '刪除卡片', ja: 'カードを削除' },
+  'kanban.deleteConfirm': { en: 'Delete this card?', 'zh-CN': '删除这张卡片？', 'zh-TW': '刪除這張卡片？', ja: 'このカードを削除しますか？' },
   'kanban.project': { en: 'Project', 'zh-CN': '项目', 'zh-TW': '專案', ja: 'プロジェクト' },
   'kanban.newCard': { en: 'New card', 'zh-CN': '新建卡片', 'zh-TW': '新增卡片', ja: 'カードを追加' },
   'kanban.newProject': { en: 'New project', 'zh-CN': '新建项目', 'zh-TW': '新增專案', ja: 'プロジェクトを追加' },

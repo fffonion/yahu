@@ -718,7 +718,7 @@
     }
 
     #[tokio::test]
-    async fn kanban_routes_list_projects_and_reject_delete() {
+    async fn kanban_routes_list_projects_and_delete_cards() {
         use tower::ServiceExt;
         let temp = tempfile::tempdir().unwrap();
         let state = Arc::new(test_app_state(String::new(), temp.path()));
@@ -785,7 +785,7 @@
             )
             .await
             .unwrap();
-        assert_ne!(deleted.status(), StatusCode::OK);
+        assert_eq!(deleted.status(), StatusCode::OK);
         let board = app
             .oneshot(
                 Request::builder()
@@ -799,7 +799,7 @@
         let board: serde_json::Value =
             serde_json::from_slice(&to_bytes(board.into_body(), 1024 * 1024).await.unwrap())
                 .unwrap();
-        assert_eq!(kanban_column_titles(&board, "todo"), vec!["keep".to_string()]);
+        assert_eq!(kanban_column_titles(&board, "todo"), Vec::<String>::new());
     }
 
     #[tokio::test]

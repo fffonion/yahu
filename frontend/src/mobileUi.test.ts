@@ -45,7 +45,7 @@ describe('mobile WebUI layout and touch affordances', () => {
     const styles = css();
     expect(source).toContain('mobile-sidebar-open');
     expect(source).toContain('mobile-sidebar-backdrop');
-    expect(source).toContain("const hasMobileDrawer = (mode: Mode) => mode === 'chat' || mode === 'cron' || mode === 'workspace' || mode === 'skills';");
+    expect(source).toContain("const hasMobileDrawer = (mode: Mode) => mode === 'chat' || mode === 'cron' || mode === 'workspace' || mode === 'skills' || mode === 'kanban';");
     expect(styles).toContain('.sidebar{position:fixed');
     expect(styles).toContain('width:80vw');
     expect(styles).toContain('transform:translateX(-100%)');

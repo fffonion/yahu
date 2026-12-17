@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { applyKanbanDrop, kanbanCardFace, kanbanCardKey, kanbanColumnAtPointer, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanSelectedProject, kanbanStatusLabel, type KanbanColumns } from './kanban';
+import { applyKanbanDrop, kanbanCardFace, kanbanCardKey, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanSelectedProject, kanbanStatusLabel, type KanbanColumns } from './kanban';
 
 describe('kanban board', () => {
   test('labels escalated without the misspelling', () => {
@@ -70,6 +70,16 @@ describe('kanban board', () => {
     const saved = await kanbanColumnsAfterPersist(previous, next, async () => undefined);
     expect(saved.columns).toBe(next);
     expect(saved.error).toBeNull();
+  });
+
+  test('a drop in an empty lane uses the column rect, not the captured card', () => {
+    expect(kanbanColumnFromRects(210, 400, [
+      { status: 'todo', left: 0, right: 180, top: 40, bottom: 600 },
+      { status: 'in_progress', left: 190, right: 370, top: 40, bottom: 600 },
+    ])).toBe('in_progress');
+    expect(kanbanColumnFromRects(10, 10, [
+      { status: 'todo', left: 0, right: 180, top: 40, bottom: 600 },
+    ])).toBeNull();
   });
 
   test('a drag does not open the editor', () => {

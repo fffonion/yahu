@@ -99,6 +99,14 @@ export function kanbanDragOpensEditor(moved: boolean) {
   return !moved;
 }
 
+export function kanbanColumnFromRects(
+  x: number,
+  y: number,
+  columns: { status: string; left: number; right: number; top: number; bottom: number }[],
+) {
+  return columns.find(column => x >= column.left && x < column.right && y >= column.top && y < column.bottom)?.status ?? null;
+}
+
 export function kanbanEditorDraft(card: KanbanCard) {
   return { title: card.title, body: card.body, tags: card.tags.join(', '), status: card.status };
 }

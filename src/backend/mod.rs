@@ -532,7 +532,10 @@ fn app_router(state: Arc<AppState>) -> Router {
             "/kanban/projects/{project_id}/reorder",
             post(reorder_kanban_column),
         )
-        .route("/kanban/cards/{card_id}", patch(patch_kanban_card))
+        .route(
+            "/kanban/cards/{card_id}",
+            patch(patch_kanban_card).delete(delete_kanban_card),
+        )
         .route("/hermes/{*path}", any(proxy_hermes))
         .fallback(static_assets)
         .layer(middleware::from_fn_with_state(state.clone(), require_auth))
