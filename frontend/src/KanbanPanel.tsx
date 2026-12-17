@@ -12,7 +12,6 @@ import {
   kanbanAddTag,
   kanbanBoardTags,
   kanbanCardFace,
-  kanbanCardKey,
   kanbanCardMatches,
   kanbanCardSaId,
   kanbanDelegationUrl,
@@ -607,7 +606,7 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
               setDragOffset({ x: event.clientX - dragOrigin.current.x, y: event.clientY - dragOrigin.current.y });
               setDropStatus(kanbanColumnFromRects(event.clientX, event.clientY, columnRects()));
             }} onClick={() => { if (!kanbanDragOpensEditor(dragOrigin.current.moved)) { dragOrigin.current.moved = false; return; } setTagInput(''); setDraft({ ...kanbanEditorDraft(card), id: card.id }); }} onContextMenu={event => { event.preventDefault(); setCardMenu({ x: event.clientX, y: event.clientY, id: card.id, saId: kanbanCardSaId(card) || '' }); }}>
-              <span className="kanban-key">{kanbanCardKey(card.id)}</span>
+              <span className="kanban-key">{card.id}</span>
               <strong>{face.title}</strong>
               {saId ? <span className="kanban-sa">{saId}</span> : null}
               {face.tags.length > 0 && <div className="kanban-tags">{face.tags.map(tag => <button type="button" key={tag} className="kanban-tag" data-tone={kanbanTagTone(tag)} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); toggleTag(tag); }}>{tag}</button>)}</div>}
@@ -618,7 +617,7 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
       {draft && <form className="kanban-sheet" role="dialog" aria-modal="true" aria-label={t('kanban.editor')} style={{ '--kanban-sheet-width': `${sheetWidth}px` } as CSSProperties} onSubmit={event => { event.preventDefault(); saveDraft().catch(err => setStatus(err.message)); }}>
         <button type="button" className="kanban-sheet-resize" role="separator" aria-orientation="vertical" aria-label={t('kanban.resize')} aria-valuemin={KANBAN_SHEET_MIN} aria-valuemax={KANBAN_SHEET_MAX} aria-valuenow={sheetWidth} onPointerDown={onResizeDown} onPointerMove={onResizeMove} onPointerUp={onResizeUp} onKeyDown={onResizeKey} />
         <div className="kanban-sheet-head">
-          <strong>{draft.id ? kanbanCardKey(draft.id) : t('kanban.newCard')}</strong>
+          <strong>{draft.id ? draft.id : t('kanban.newCard')}</strong>
           <button type="button" aria-label={t('dialog.cancel')} onClick={() => setDraft(null)}>×</button>
         </div>
         <label><span>{t('kanban.field.title')}</span><input value={draft.title} onChange={event => setDraft({ ...draft, title: event.target.value })} /></label>

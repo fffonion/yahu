@@ -76,6 +76,146 @@
     }
 
     #[tokio::test]
+    async fn kanban_card_ids_use_a_project_prefix_and_sequence() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path().join("yahu");
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("kanban.db");
+        {
+            let conn = rusqlite::Connection::open(&db).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE projects (id TEXT PRIMARY KEY, name TEXT NOT NULL, created_at INTEGER NOT NULL);
+                 CREATE TABLE cards (
+                    id TEXT PRIMARY KEY, project_id TEXT NOT NULL, title TEXT NOT NULL, body TEXT NOT NULL,
+                    tags_json TEXT NOT NULL, status TEXT NOT NULL, position INTEGER NOT NULL,
+                    created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+                 );
+                 CREATE TABLE events (
+                    id TEXT PRIMARY KEY, project_id TEXT NOT NULL, card_id TEXT NOT NULL, title TEXT NOT NULL,
+                    status TEXT NOT NULL, source TEXT, created_at INTEGER NOT NULL, seq INTEGER NOT NULL
+                 );",
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO projects (id, name, created_at) VALUES ('proj-old', 'Old', 1)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO cards (id, project_id, title, body, tags_json, status, position, created_at, updated_at) VALUES ('long-card-one', 'proj-old', 'First', '', '[]', 'todo', 0, 10, 10)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO cards (id, project_id, title, body, tags_json, status, position, created_at, updated_at) VALUES ('long-card-two', 'proj-old', 'Second', '', '[]', 'todo', 1, 20, 20)",
+                [],
+            )
+            .unwrap();
+            conn.execute(
+                "INSERT INTO events (id, project_id, card_id, title, status, source, created_at, seq) VALUES ('evt-1', 'proj-old', 'long-card-one', 'First', 'todo', NULL, 10, 1)",
+                [],
+            )
+            .unwrap();
+        }
+
+        let state = Arc::new(test_app_state(String::new(), temp.path()));
+        let board = kanban_response_json(
+            get_kanban_project(State(state.clone()), AxumPath("proj-old".to_string())).await,
+        )
+        .await;
+        assert_eq!(
+            kanban_column_titles(&board, "todo"),
+            vec!["First".to_string(), "Second".to_string()]
+        );
+        let ids: Vec<String> = board["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|column| column["status"] == "todo")
+            .unwrap()["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|card| card["id"].as_str().unwrap().to_string())
+            .collect();
+        let prefix = ids[0].split('-').next().unwrap().to_string();
+        assert_eq!(prefix.len(), 3);
+        assert!(prefix.chars().all(|ch| ch.is_ascii_uppercase()));
+        assert_eq!(ids, vec![format!("{prefix}-1"), format!("{prefix}-2")]);
+        let event_card: String = rusqlite::Connection::open(&db)
+            .unwrap()
+            .query_row("SELECT card_id FROM events WHERE id = 'evt-1'", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(event_card, format!("{prefix}-1"));
+
+        rusqlite::Connection::open(&db)
+            .unwrap()
+            .execute(
+                "INSERT INTO cards (id, project_id, title, body, tags_json, status, position, created_at, updated_at, sa_id, priority) VALUES ('still-a-long-id', 'proj-old', 'Legacy', '', '[]', 'todo', 2, 30, 30, NULL, 0)",
+                [],
+            )
+            .unwrap();
+        let patched = kanban_response_json(
+            patch_kanban_card(
+                State(state.clone()),
+                AxumPath("still-a-long-id".to_string()),
+                Json(serde_json::json!({"title": "Legacy kept"})),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(patched["id"], "still-a-long-id");
+        assert_eq!(patched["title"], "Legacy kept");
+
+        let missing = patch_kanban_card(
+            State(state.clone()),
+            AxumPath("not-a-real-card".to_string()),
+            Json(serde_json::json!({"title": "nope"})),
+        )
+        .await;
+        assert_eq!(missing.status(), StatusCode::BAD_REQUEST);
+        let missing_body: serde_json::Value = serde_json::from_slice(
+            &to_bytes(missing.into_body(), 1024 * 1024).await.unwrap(),
+        )
+        .unwrap();
+        assert_eq!(missing_body["error"]["message"], "card not found");
+
+        let created = kanban_response_json(
+            create_kanban_card(
+                State(state.clone()),
+                AxumPath("proj-old".to_string()),
+                Json(serde_json::json!({"title": "Third"})),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(created["id"], format!("{prefix}-3"));
+
+        let other = kanban_response_json(
+            create_kanban_project(
+                State(state.clone()),
+                Json(serde_json::json!({"name": "Other"})),
+            )
+            .await,
+        )
+        .await;
+        let other_card = kanban_response_json(
+            create_kanban_card(
+                State(state),
+                AxumPath(other["id"].as_str().unwrap().to_string()),
+                Json(serde_json::json!({"title": "Other first"})),
+            )
+            .await,
+        )
+        .await;
+        let other_id = other_card["id"].as_str().unwrap();
+        assert!(other_id.ends_with("-1"));
+        assert_ne!(other_id.split('-').next().unwrap(), prefix);
+    }
+
+    #[tokio::test]
     async fn kanban_board_keeps_empty_columns() {
         let temp = tempfile::tempdir().unwrap();
         let state = Arc::new(test_app_state(String::new(), temp.path()));

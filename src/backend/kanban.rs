@@ -11,7 +11,7 @@ fn kanban_open(home: &Path) -> Result<rusqlite::Connection, String> {
     let dir = home.join("yahu");
     std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
     let path = dir.join("kanban.db");
-    let conn = rusqlite::Connection::open(&path).map_err(|err| err.to_string())?;
+    let mut conn = rusqlite::Connection::open(&path).map_err(|err| err.to_string())?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -22,7 +22,9 @@ fn kanban_open(home: &Path) -> Result<rusqlite::Connection, String> {
         "CREATE TABLE IF NOT EXISTS projects (
             id TEXT PRIMARY KEY,
             name TEXT NOT NULL,
-            created_at INTEGER NOT NULL
+            created_at INTEGER NOT NULL,
+            prefix TEXT,
+            next_card INTEGER NOT NULL DEFAULT 1
         );
         CREATE TABLE IF NOT EXISTS cards (
             id TEXT PRIMARY KEY,
@@ -55,6 +57,7 @@ fn kanban_open(home: &Path) -> Result<rusqlite::Connection, String> {
     .map_err(|err| err.to_string())?;
     kanban_ensure_sa_id_column(&conn)?;
     kanban_ensure_priority_column(&conn)?;
+    kanban_assign_card_ids(&mut conn)?;
     Ok(conn)
 }
 
@@ -110,6 +113,150 @@ fn kanban_normalize_sa_id(value: &str) -> Result<String, String> {
     Ok(sa_id.to_string())
 }
 
+fn kanban_table_columns(conn: &rusqlite::Connection, table: &str) -> Result<Vec<String>, String> {
+    let mut stmt = conn
+        .prepare(&format!("PRAGMA table_info({table})"))
+        .map_err(|err| err.to_string())?;
+    stmt.query_map([], |row| row.get::<_, String>(1))
+        .map_err(|err| err.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| err.to_string())
+}
+
+fn kanban_ensure_project_columns(conn: &rusqlite::Connection) -> Result<(), String> {
+    let names = kanban_table_columns(conn, "projects")?;
+    if !names.iter().any(|name| name == "prefix") {
+        conn.execute("ALTER TABLE projects ADD COLUMN prefix TEXT", [])
+            .map_err(|err| err.to_string())?;
+    }
+    if !names.iter().any(|name| name == "next_card") {
+        conn.execute(
+            "ALTER TABLE projects ADD COLUMN next_card INTEGER NOT NULL DEFAULT 1",
+            [],
+        )
+        .map_err(|err| err.to_string())?;
+    }
+    Ok(())
+}
+
+fn kanban_random_prefix() -> Result<String, String> {
+    let mut bytes = [0u8; 3];
+    let mut file = std::fs::File::open("/dev/urandom").map_err(|err| err.to_string())?;
+    file.read_exact(&mut bytes).map_err(|err| err.to_string())?;
+    Ok(bytes
+        .iter()
+        .map(|byte| char::from(b'A' + (byte % 26)))
+        .collect())
+}
+
+fn kanban_take_prefix(used: &mut HashSet<String>) -> Result<String, String> {
+    for _ in 0..64 {
+        let prefix = kanban_random_prefix()?;
+        if used.insert(prefix.clone()) {
+            return Ok(prefix);
+        }
+    }
+    Err("card prefix exhausted".to_string())
+}
+
+fn kanban_prefixes_in_use(tx: &rusqlite::Transaction<'_>) -> Result<HashSet<String>, String> {
+    let mut stmt = tx
+        .prepare("SELECT prefix FROM projects WHERE prefix IS NOT NULL AND prefix != ''")
+        .map_err(|err| err.to_string())?;
+    stmt.query_map([], |row| row.get(0))
+        .map_err(|err| err.to_string())?
+        .collect::<Result<HashSet<_>, _>>()
+        .map_err(|err| err.to_string())
+}
+
+fn kanban_assign_card_ids(conn: &mut rusqlite::Connection) -> Result<(), String> {
+    kanban_ensure_project_columns(conn)?;
+    let pending: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM projects WHERE prefix IS NULL OR prefix = ''",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|err| err.to_string())?;
+    let indexed: i64 = conn
+        .query_row(
+            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'projects_prefix'",
+            [],
+            |row| row.get(0),
+        )
+        .map_err(|err| err.to_string())?;
+    if pending == 0 && indexed == 1 {
+        return Ok(());
+    }
+    let tx = conn
+        .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
+        .map_err(|err| err.to_string())?;
+    let project_ids: Vec<String> = {
+        let mut stmt = tx
+            .prepare(
+                "SELECT id FROM projects WHERE prefix IS NULL OR prefix = '' ORDER BY created_at, id",
+            )
+            .map_err(|err| err.to_string())?;
+        stmt.query_map([], |row| row.get(0))
+            .map_err(|err| err.to_string())?
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|err| err.to_string())?
+    };
+    let mut used = kanban_prefixes_in_use(&tx)?;
+    for project_id in project_ids {
+        let prefix = kanban_take_prefix(&mut used)?;
+        let card_ids: Vec<String> = {
+            let mut stmt = tx
+                .prepare("SELECT id FROM cards WHERE project_id = ?1 ORDER BY created_at, id")
+                .map_err(|err| err.to_string())?;
+            stmt.query_map([&project_id], |row| row.get(0))
+                .map_err(|err| err.to_string())?
+                .collect::<Result<Vec<_>, _>>()
+                .map_err(|err| err.to_string())?
+        };
+        for (index, old_id) in card_ids.iter().enumerate() {
+            let new_id = format!("{prefix}-{}", index + 1);
+            tx.execute("UPDATE cards SET id = ?1 WHERE id = ?2", [&new_id, old_id])
+                .map_err(|err| err.to_string())?;
+            tx.execute(
+                "UPDATE events SET card_id = ?1 WHERE project_id = ?2 AND card_id = ?3",
+                rusqlite::params![new_id, project_id, old_id],
+            )
+            .map_err(|err| err.to_string())?;
+        }
+        tx.execute(
+            "UPDATE projects SET prefix = ?1, next_card = ?2 WHERE id = ?3",
+            rusqlite::params![prefix, card_ids.len() as i64 + 1, project_id],
+        )
+        .map_err(|err| err.to_string())?;
+    }
+    tx.execute_batch(
+        "CREATE UNIQUE INDEX IF NOT EXISTS projects_prefix ON projects(prefix) WHERE prefix IS NOT NULL",
+    )
+    .map_err(|err| err.to_string())?;
+    tx.commit().map_err(|err| err.to_string())?;
+    Ok(())
+}
+
+fn kanban_alloc_card_id(tx: &rusqlite::Transaction<'_>, project_id: &str) -> Result<String, String> {
+    let (prefix, seq): (String, i64) = tx
+        .query_row(
+            "SELECT prefix, next_card FROM projects WHERE id = ?1",
+            [project_id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .map_err(|err| err.to_string())?;
+    if prefix.is_empty() {
+        return Err("project prefix missing".to_string());
+    }
+    tx.execute(
+        "UPDATE projects SET next_card = next_card + 1 WHERE id = ?1",
+        [project_id],
+    )
+    .map_err(|err| err.to_string())?;
+    Ok(format!("{prefix}-{seq}"))
+}
+
 fn kanban_new_id() -> Result<String, String> {
     let mut bytes = [0u8; 16];
     let mut file = std::fs::File::open("/dev/urandom").map_err(|err| err.to_string())?;
@@ -124,9 +271,11 @@ fn kanban_create_project(home: &Path, name: &str) -> Result<serde_json::Value, S
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|err| err.to_string())?;
+    let mut used = kanban_prefixes_in_use(&tx)?;
+    let prefix = kanban_take_prefix(&mut used)?;
     tx.execute(
-        "INSERT INTO projects (id, name, created_at) VALUES (?1, ?2, ?3)",
-        rusqlite::params![id, name, created_at],
+        "INSERT INTO projects (id, name, created_at, prefix, next_card) VALUES (?1, ?2, ?3, ?4, 1)",
+        rusqlite::params![id, name, created_at, prefix],
     )
     .map_err(|err| err.to_string())?;
     tx.commit().map_err(|err| err.to_string())?;
@@ -261,7 +410,7 @@ fn kanban_create_cards(
     let mut cards = Vec::with_capacity(drafts.len());
     for draft in drafts {
         kanban_require_status(&draft.status)?;
-        let id = kanban_new_id()?;
+        let id = kanban_alloc_card_id(&tx, project_id)?;
         let now = now_secs() as i64;
         let tags_json = serde_json::to_string(&draft.tags).map_err(|err| err.to_string())?;
         tx.execute(

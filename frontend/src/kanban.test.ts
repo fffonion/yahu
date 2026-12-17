@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { applyKanbanDrop, kanbanAddTag, kanbanBoardTags, kanbanCardFace, kanbanCardKey, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanHistoryRailRatio, kanbanHistoryRatio, kanbanHistoryShowsAgent, kanbanHistoryTicks, kanbanHistoryTimeAt, kanbanHistoryWidthFromKey, kanbanHistoryWidthFromPointer, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, readKanbanHistoryWidth, readKanbanSheetWidth, type KanbanColumns } from './kanban';
+import { applyKanbanDrop, kanbanAddTag, kanbanBoardTags, kanbanCardFace, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanHistoryRailRatio, kanbanHistoryRatio, kanbanHistoryShowsAgent, kanbanHistoryTicks, kanbanHistoryTimeAt, kanbanHistoryWidthFromKey, kanbanHistoryWidthFromPointer, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, readKanbanHistoryWidth, readKanbanSheetWidth, type KanbanColumns } from './kanban';
 
 describe('kanban board', () => {
   test('labels escalated without the misspelling', () => {
@@ -43,8 +43,10 @@ describe('kanban board', () => {
     expect(kanbanCardSaId({ sa_id: ' sa-1 ' })).toBe('sa-1');
     expect(kanbanCardSaId({ sa_id: '  ' })).toBeNull();
     expect(kanbanCardSaId({})).toBeNull();
-    expect(kanbanCardKey('c1-secret')).toBe('CRET');
-    expect(kanbanCardKey('c1-secret')).not.toContain('secret');
+    const panel = readFileSync(new URL('./KanbanPanel.tsx', import.meta.url), 'utf8');
+    expect(panel).toContain('<span className="kanban-key">{card.id}</span>');
+    expect(panel).toContain("{draft.id ? draft.id : t('kanban.newCard')}");
+    expect(panel).not.toContain('kanbanCardKey');
   });
 
   test('pointer drop moves a card without a drag library', () => {
