@@ -33,13 +33,47 @@ fn kanban_open(home: &Path) -> Result<rusqlite::Connection, String> {
             status TEXT NOT NULL,
             position INTEGER NOT NULL,
             created_at INTEGER NOT NULL,
-            updated_at INTEGER NOT NULL
+            updated_at INTEGER NOT NULL,
+            sa_id TEXT
         );
         CREATE INDEX IF NOT EXISTS cards_project_status_position
             ON cards(project_id, status, position);",
     )
     .map_err(|err| err.to_string())?;
+    kanban_ensure_sa_id_column(&conn)?;
     Ok(conn)
+}
+
+fn kanban_ensure_sa_id_column(conn: &rusqlite::Connection) -> Result<(), String> {
+    let mut stmt = conn
+        .prepare("PRAGMA table_info(cards)")
+        .map_err(|err| err.to_string())?;
+    let names = stmt
+        .query_map([], |row| row.get::<_, String>(1))
+        .map_err(|err| err.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| err.to_string())?;
+    if names.iter().any(|name| name == "sa_id") {
+        return Ok(());
+    }
+    conn.execute("ALTER TABLE cards ADD COLUMN sa_id TEXT", [])
+        .map_err(|err| err.to_string())?;
+    Ok(())
+}
+
+fn kanban_status_needs_sa_id(status: &str) -> bool {
+    matches!(status, "in_progress" | "in_review")
+}
+
+fn kanban_normalize_sa_id(value: &str) -> Result<String, String> {
+    let sa_id = value.trim();
+    if sa_id.is_empty() {
+        return Err("sa_id required".to_string());
+    }
+    if sa_id.chars().count() > 200 {
+        return Err("sa_id too long".to_string());
+    }
+    Ok(sa_id.to_string())
 }
 
 fn kanban_new_id() -> Result<String, String> {
@@ -174,7 +208,7 @@ fn kanban_get_project(home: &Path, project_id: &str) -> Result<serde_json::Value
         .map_err(|err| err.to_string())?;
     let mut stmt = conn
         .prepare(
-            "SELECT id, project_id, title, body, tags_json, status, position, created_at, updated_at
+            "SELECT id, project_id, title, body, tags_json, status, position, created_at, updated_at, sa_id
              FROM cards WHERE project_id = ?1 ORDER BY position, id",
         )
         .map_err(|err| err.to_string())?;
@@ -190,7 +224,8 @@ fn kanban_get_project(home: &Path, project_id: &str) -> Result<serde_json::Value
                 "status": row.get::<_, String>(5)?,
                 "position": row.get::<_, i64>(6)?,
                 "created_at": row.get::<_, i64>(7)?,
-                "updated_at": row.get::<_, i64>(8)?
+                "updated_at": row.get::<_, i64>(8)?,
+                "sa_id": row.get::<_, Option<String>>(9)?
             }))
         })
         .map_err(|err| err.to_string())?

@@ -135,7 +135,7 @@ fn kanban_mcp_list(home: &Path, args: &serde_json::Value) -> Result<serde_json::
     }
     let mut stmt = conn
         .prepare(
-            "SELECT id, title, tags_json, status, position, updated_at FROM cards WHERE project_id = ?1",
+            "SELECT id, title, tags_json, status, position, updated_at, sa_id FROM cards WHERE project_id = ?1",
         )
         .map_err(|err| err.to_string())?;
     let mut cards = stmt
@@ -149,6 +149,7 @@ fn kanban_mcp_list(home: &Path, args: &serde_json::Value) -> Result<serde_json::
                 row.get::<_, String>(3)?,
                 row.get::<_, i64>(4)?,
                 row.get::<_, i64>(5)?,
+                row.get::<_, Option<String>>(6)?,
             ))
         })
         .map_err(|err| err.to_string())?
@@ -173,13 +174,14 @@ fn kanban_mcp_list(home: &Path, args: &serde_json::Value) -> Result<serde_json::
     cards.truncate(limit);
     let cards = cards
         .into_iter()
-        .map(|(id, title, tags, status, _position, updated_at)| {
+        .map(|(id, title, tags, status, _position, updated_at, sa_id)| {
             serde_json::json!({
                 "id": id,
                 "title": title,
                 "tags": tags,
                 "status": status,
-                "updated_at": updated_at
+                "updated_at": updated_at,
+                "sa_id": sa_id
             })
         })
         .collect::<Vec<_>>();
@@ -201,9 +203,9 @@ fn kanban_mcp_read(home: &Path, args: &serde_json::Value) -> Result<serde_json::
             .as_str()
             .filter(|id| !id.is_empty())
             .ok_or_else(|| "invalid id".to_string())?;
-        let row: (String, String, String, String, String, String, i64) = conn
+        let row: (String, String, String, String, String, String, i64, Option<String>) = conn
             .query_row(
-                "SELECT id, project_id, title, body, tags_json, status, updated_at FROM cards WHERE id = ?1",
+                "SELECT id, project_id, title, body, tags_json, status, updated_at, sa_id FROM cards WHERE id = ?1",
                 [id],
                 |row| {
                     Ok((
@@ -214,6 +216,7 @@ fn kanban_mcp_read(home: &Path, args: &serde_json::Value) -> Result<serde_json::
                         row.get(4)?,
                         row.get(5)?,
                         row.get(6)?,
+                        row.get(7)?,
                     ))
                 },
             )
@@ -226,7 +229,8 @@ fn kanban_mcp_read(home: &Path, args: &serde_json::Value) -> Result<serde_json::
             "body": row.3,
             "tags": tags,
             "status": row.5,
-            "updated_at": row.6
+            "updated_at": row.6,
+            "sa_id": row.7
         }));
     }
     Ok(serde_json::json!({"cards": cards}))
@@ -264,17 +268,27 @@ fn kanban_mcp_edit(home: &Path, args: &serde_json::Value) -> Result<serde_json::
             .and_then(|value| value.as_str())
             .filter(|id| !id.is_empty())
             .ok_or_else(|| "card id required".to_string())?;
-        let (project_id, old_status, old_title, old_body, old_tags_json): (
+        let (project_id, old_status, old_title, old_body, old_tags_json, old_sa_id): (
             String,
             String,
             String,
             String,
             String,
+            Option<String>,
         ) = tx
             .query_row(
-                "SELECT project_id, status, title, body, tags_json FROM cards WHERE id = ?1",
+                "SELECT project_id, status, title, body, tags_json, sa_id FROM cards WHERE id = ?1",
                 [id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                    ))
+                },
             )
             .map_err(|_| "card not found".to_string())?;
         let title = match update.get("title") {
@@ -303,11 +317,21 @@ fn kanban_mcp_edit(home: &Path, args: &serde_json::Value) -> Result<serde_json::
             }
             None => old_status.clone(),
         };
+        let sa_id = match update.get("sa_id") {
+            Some(value) => Some(kanban_normalize_sa_id(
+                value.as_str().ok_or_else(|| "sa_id required".to_string())?,
+            )?),
+            None => old_sa_id.clone(),
+        };
+        if status != old_status && kanban_status_needs_sa_id(&status) && update.get("sa_id").is_none()
+        {
+            return Err("sa_id required".to_string());
+        }
         let now = now_secs() as i64;
         let tags_json = serde_json::to_string(&tags).map_err(|err| err.to_string())?;
         tx.execute(
-            "UPDATE cards SET title = ?1, body = ?2, tags_json = ?3, updated_at = ?4 WHERE id = ?5",
-            rusqlite::params![title, body, tags_json, now, id],
+            "UPDATE cards SET title = ?1, body = ?2, tags_json = ?3, sa_id = ?4, updated_at = ?5 WHERE id = ?6",
+            rusqlite::params![title, body, tags_json, sa_id, now, id],
         )
         .map_err(|err| err.to_string())?;
         if status != old_status {
@@ -326,7 +350,8 @@ fn kanban_mcp_edit(home: &Path, args: &serde_json::Value) -> Result<serde_json::
             "body": body,
             "tags": tags,
             "status": status,
-            "updated_at": now
+            "updated_at": now,
+            "sa_id": sa_id
         }));
     }
     tx.commit().map_err(|err| err.to_string())?;
@@ -384,7 +409,7 @@ fn kanban_mcp_tools() -> serde_json::Value {
         },
         {
             "name": "kanban_edit",
-            "description": "Update one or more cards.",
+            "description": "Update cards. in_progress or in_review needs sa_id.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
@@ -400,7 +425,8 @@ fn kanban_mcp_tools() -> serde_json::Value {
                                 "title": {"type": "string", "description": "Replacement card title."},
                                 "body": {"type": "string", "description": "Replacement card details."},
                                 "tags": {"type": "array", "items": {"type": "string"}, "description": "Replacement tag list."},
-                                "status": {"type": "string", "description": "Replacement card status."}
+                                "status": {"type": "string", "description": "Needs sa_id for in_progress or in_review."},
+                                "sa_id": {"type": "string", "description": "Delegation subagent id."}
                             },
                             "required": ["id"]
                         }

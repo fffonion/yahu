@@ -12,6 +12,7 @@ import {
   kanbanCardFace,
   kanbanCardKey,
   kanbanCardMatches,
+  kanbanCardSaId,
   kanbanColumnFromRects,
   kanbanColumnsAfterPersist,
   kanbanCreatedProject,
@@ -298,6 +299,7 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
           </div>
           {(columns[status] ?? []).filter(card => kanbanCardMatches(card, cardQuery)).map(card => {
             const face = kanbanCardFace(card);
+            const saId = kanbanCardSaId(card);
             return <article key={card.id} className={dragging === card.id ? 'kanban-card is-dragging' : 'kanban-card'} data-card-id={card.id} style={dragging === card.id ? { transform: `translate(${dragOffset.x}px, ${dragOffset.y}px)` } : undefined} onPointerDown={event => {
               if (event.button !== 0) return;
               dragOrigin.current = { x: event.clientX, y: event.clientY, moved: false };
@@ -313,6 +315,7 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
             }} onClick={() => { if (!kanbanDragOpensEditor(dragOrigin.current.moved)) { dragOrigin.current.moved = false; return; } setTagInput(''); setDraft({ ...kanbanEditorDraft(card), id: card.id }); }} onContextMenu={event => { event.preventDefault(); setCardMenu({ x: event.clientX, y: event.clientY, id: card.id }); }}>
               <span className="kanban-key">{kanbanCardKey(card.id)}</span>
               <strong>{face.title}</strong>
+              {saId ? <span className="kanban-sa">{saId}</span> : null}
               {face.tags.length > 0 && <div className="kanban-tags">{face.tags.map(tag => <button type="button" key={tag} className="kanban-tag" data-tone={kanbanTagTone(tag)} onPointerDown={event => event.stopPropagation()} onClick={event => { event.stopPropagation(); toggleTag(tag); }}>{tag}</button>)}</div>}
             </article>;
           })}

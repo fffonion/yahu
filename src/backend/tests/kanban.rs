@@ -1004,7 +1004,7 @@
                 },
                 {
                     "name": "kanban_edit",
-                    "description": "Update one or more cards.",
+                    "description": "Update cards. in_progress or in_review needs sa_id.",
                     "inputSchema": {
                         "type": "object",
                         "properties": {
@@ -1020,7 +1020,8 @@
                                         "title": {"type": "string", "description": "Replacement card title."},
                                         "body": {"type": "string", "description": "Replacement card details."},
                                         "tags": {"type": "array", "items": {"type": "string"}, "description": "Replacement tag list."},
-                                        "status": {"type": "string", "description": "Replacement card status."}
+                                        "status": {"type": "string", "description": "Needs sa_id for in_progress or in_review."},
+                                        "sa_id": {"type": "string", "description": "Delegation subagent id."}
                                     },
                                     "required": ["id"]
                                 }
@@ -1547,6 +1548,104 @@
         )
         .await;
         assert_eq!(kanban_column_titles(&board, "done"), vec!["renamed".to_string()]);
+    }
+
+    #[tokio::test]
+    async fn kanban_mcp_progress_and_review_require_sa_id() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(test_app_state(String::new(), temp.path()));
+        let project = kanban_response_json(
+            create_kanban_project(
+                State(state.clone()),
+                Json(serde_json::json!({"name": "Delegated"})),
+            )
+            .await,
+        )
+        .await;
+        let project_id = project["id"].as_str().unwrap().to_string();
+        let created = kanban_response_json(
+            create_kanban_card(
+                State(state.clone()),
+                AxumPath(project_id.clone()),
+                Json(serde_json::json!({"title": "handoff"})),
+            )
+            .await,
+        )
+        .await;
+        let card_id = created["id"].as_str().unwrap().to_string();
+        let dragged = kanban_response_json(
+            patch_kanban_card(
+                State(state.clone()),
+                AxumPath(card_id.clone()),
+                Json(serde_json::json!({"status": "in_progress"})),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(dragged["id"], card_id);
+        let titled = kanban_mcp_tool(
+            state.clone(),
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{{"name":"kanban_edit","arguments":{{"cards":[{{"id":"{card_id}","title":"still dragging"}}]}}}}}}"#
+            ),
+        )
+        .await;
+        assert_eq!(titled["cards"][0]["status"], "in_progress");
+        assert!(titled["cards"][0]["sa_id"].is_null());
+        let missing = kanban_mcp_rpc(
+            state.clone(),
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{{"name":"kanban_edit","arguments":{{"cards":[{{"id":"{card_id}","status":"in_review"}}]}}}}}}"#
+            ),
+        )
+        .await;
+        assert_eq!(missing["error"]["message"], "sa_id required");
+        let blank = kanban_mcp_rpc(
+            state.clone(),
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":22,"method":"tools/call","params":{{"name":"kanban_edit","arguments":{{"cards":[{{"id":"{card_id}","status":"in_progress","sa_id":"  "}}]}}}}}}"#
+            ),
+        )
+        .await;
+        assert_eq!(blank["error"]["message"], "sa_id required");
+        let moved = kanban_mcp_tool(
+            state.clone(),
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":23,"method":"tools/call","params":{{"name":"kanban_edit","arguments":{{"cards":[{{"id":"{card_id}","status":"in_review","sa_id":"sa-review-1"}}]}}}}}}"#
+            ),
+        )
+        .await;
+        assert_eq!(moved["cards"][0]["status"], "in_review");
+        assert_eq!(moved["cards"][0]["sa_id"], "sa-review-1");
+        let kept = kanban_mcp_tool(
+            state.clone(),
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":24,"method":"tools/call","params":{{"name":"kanban_edit","arguments":{{"cards":[{{"id":"{card_id}","title":"handoff kept"}}]}}}}}}"#
+            ),
+        )
+        .await;
+        assert_eq!(kept["cards"][0]["sa_id"], "sa-review-1");
+        let read = kanban_mcp_tool(
+            state.clone(),
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":25,"method":"tools/call","params":{{"name":"kanban_read","arguments":{{"ids":["{card_id}"]}}}}}}"#
+            ),
+        )
+        .await;
+        assert_eq!(read["cards"][0]["sa_id"], "sa-review-1");
+        let board = kanban_response_json(
+            get_kanban_project(State(state), AxumPath(project_id)).await,
+        )
+        .await;
+        let card = board["columns"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|column| column["status"] == "in_review")
+            .unwrap()["cards"][0]
+            .clone();
+        assert_eq!(card["sa_id"], "sa-review-1");
+        assert_eq!(card["title"], "handoff kept");
     }
 
     #[tokio::test]

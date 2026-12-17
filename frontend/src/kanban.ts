@@ -20,10 +20,16 @@ export type KanbanCard = {
   body: string;
   tags: string[];
   status: KanbanStatus;
+  sa_id?: string | null;
 };
 
 export function kanbanCardFace(card: KanbanCard) {
   return { title: card.title, tags: card.tags };
+}
+
+export function kanbanCardSaId(card: { sa_id?: string | null }) {
+  const id = card.sa_id?.trim() ?? '';
+  return id.length > 0 ? id : null;
 }
 
 export function kanbanCardKey(id: string) {

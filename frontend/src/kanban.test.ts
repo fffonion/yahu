@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { applyKanbanDrop, kanbanAddTag, kanbanBoardTags, kanbanCardFace, kanbanCardKey, kanbanCardMatches, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, readKanbanSheetWidth, type KanbanColumns } from './kanban';
+import { applyKanbanDrop, kanbanAddTag, kanbanBoardTags, kanbanCardFace, kanbanCardKey, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, readKanbanSheetWidth, type KanbanColumns } from './kanban';
 
 describe('kanban board', () => {
   test('labels escalated without the misspelling', () => {
@@ -39,6 +39,9 @@ describe('kanban board', () => {
     const face = kanbanCardFace({ id: 'c1', title: 'Ship', body: 'secret', tags: ['alpha'], status: 'todo' });
     expect(face).toEqual({ title: 'Ship', tags: ['alpha'] });
     expect(face).not.toHaveProperty('body');
+    expect(kanbanCardSaId({ sa_id: ' sa-1 ' })).toBe('sa-1');
+    expect(kanbanCardSaId({ sa_id: '  ' })).toBeNull();
+    expect(kanbanCardSaId({})).toBeNull();
     expect(kanbanCardKey('c1-secret')).toBe('CRET');
     expect(kanbanCardKey('c1-secret')).not.toContain('secret');
   });
