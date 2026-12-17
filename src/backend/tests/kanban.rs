@@ -880,7 +880,7 @@
     }
 
     #[tokio::test]
-    async fn kanban_mcp_lists_only_three_short_tools() {
+    async fn kanban_mcp_lists_only_four_short_tools() {
         let temp = tempfile::tempdir().unwrap();
         let state = Arc::new(test_app_state(String::new(), temp.path()));
         let mut headers = HeaderMap::new();
@@ -908,7 +908,8 @@
             vec![
                 "kanban_list".to_string(),
                 "kanban_read".to_string(),
-                "kanban_edit".to_string()
+                "kanban_edit".to_string(),
+                "kanban_create".to_string()
             ]
         );
         for tool in tools {
@@ -1029,6 +1030,34 @@
                         },
                         "required": ["cards"]
                     }
+                },
+                {
+                    "name": "kanban_create",
+                    "description": "Create cards in one kanban.",
+                    "inputSchema": {
+                        "type": "object",
+                        "properties": {
+                            "kanban_id": {"type": "string", "description": "Required kanban id."},
+                            "cards": {
+                                "type": "array",
+                                "minItems": 1,
+                                "maxItems": 50,
+                                "description": "Cards to create.",
+                                "items": {
+                                    "type": "object",
+                                    "properties": {
+                                        "title": {"type": "string", "description": "Required card title."},
+                                        "body": {"type": "string", "description": "Card details."},
+                                        "tags": {"type": "array", "items": {"type": "string"}, "description": "Card tags."},
+                                        "status": {"type": "string", "enum": ["todo", "in_progress", "in_review", "done", "escalated", "cancelled"], "description": "Defaults to todo."},
+                                        "sa_id": {"type": "string", "description": "Required for in_progress or in_review."}
+                                    },
+                                    "required": ["title"]
+                                }
+                            }
+                        },
+                        "required": ["kanban_id", "cards"]
+                    }
                 }
             ])
         );
@@ -1102,6 +1131,58 @@
         .await;
         assert_eq!(response.status(), StatusCode::OK);
         serde_json::from_slice(&to_bytes(response.into_body(), 1024 * 1024).await.unwrap()).unwrap()
+    }
+
+    #[tokio::test]
+    async fn kanban_mcp_create_makes_a_batch_and_requires_kanban_id() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(test_app_state(String::new(), temp.path()));
+        let project = kanban_response_json(
+            create_kanban_project(
+                State(state.clone()),
+                Json(serde_json::json!({"name": "Created"})),
+            )
+            .await,
+        )
+        .await;
+        let project_id = project["id"].as_str().unwrap();
+        let missing = kanban_mcp_rpc(
+            state.clone(),
+            r#"{"jsonrpc":"2.0","id":31,"method":"tools/call","params":{"name":"kanban_create","arguments":{"cards":[{"title":"orphan"}]}}}"#,
+        )
+        .await;
+        assert_eq!(missing["error"]["message"], "kanban_id required");
+        let rejected = kanban_mcp_rpc(
+            state.clone(),
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":32,"method":"tools/call","params":{{"name":"kanban_create","arguments":{{"kanban_id":"{project_id}","cards":[{{"title":"kept"}},{{"title":"active","status":"in_progress"}}]}}}}}}"#
+            ),
+        )
+        .await;
+        assert_eq!(rejected["error"]["message"], "sa_id required");
+        let board = kanban_response_json(
+            get_kanban_project(State(state.clone()), AxumPath(project_id.to_string())).await,
+        )
+        .await;
+        assert!(kanban_column_titles(&board, "todo").is_empty());
+        let created = kanban_mcp_tool(
+            state.clone(),
+            &format!(
+                r#"{{"jsonrpc":"2.0","id":33,"method":"tools/call","params":{{"name":"kanban_create","arguments":{{"kanban_id":"{project_id}","cards":[{{"title":"first","body":"hello","tags":["a"]}},{{"title":"second","status":"in_review","sa_id":"qa-sa"}}]}}}}}}"#
+            ),
+        )
+        .await;
+        assert_eq!(created["cards"].as_array().unwrap().len(), 2);
+        assert_eq!(created["cards"][0]["status"], "todo");
+        assert_eq!(created["cards"][0]["body"], "hello");
+        assert_eq!(created["cards"][1]["status"], "in_review");
+        assert_eq!(created["cards"][1]["sa_id"], "qa-sa");
+        let board = kanban_response_json(
+            get_kanban_project(State(state), AxumPath(project_id.to_string())).await,
+        )
+        .await;
+        assert_eq!(kanban_column_titles(&board, "todo"), vec!["first".to_string()]);
+        assert_eq!(kanban_column_titles(&board, "in_review"), vec!["second".to_string()]);
     }
 
     #[tokio::test]

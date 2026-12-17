@@ -56,7 +56,7 @@ async fn kanban_mcp_call(
         .pointer("/params/arguments")
         .cloned()
         .unwrap_or_else(|| serde_json::json!({}));
-    if !["kanban_list", "kanban_read", "kanban_edit"].contains(&name) {
+    if !["kanban_list", "kanban_read", "kanban_edit", "kanban_create"].contains(&name) {
         return kanban_mcp_error(id, -32602, "unknown tool");
     }
     if name == "kanban_edit"
@@ -74,6 +74,7 @@ async fn kanban_mcp_call(
         "kanban_list" => kanban_mcp_list(&home, &arguments),
         "kanban_read" => kanban_mcp_read(&home, &arguments),
         "kanban_edit" => kanban_mcp_edit(&home, &arguments),
+        "kanban_create" => kanban_mcp_create(&home, &arguments),
         _ => Err("not implemented".to_string()),
     })
     .await;
@@ -358,6 +359,60 @@ fn kanban_mcp_edit(home: &Path, args: &serde_json::Value) -> Result<serde_json::
     Ok(serde_json::json!({"cards": cards}))
 }
 
+fn kanban_mcp_create(home: &Path, args: &serde_json::Value) -> Result<serde_json::Value, String> {
+    let project_id = args
+        .get("kanban_id")
+        .and_then(|value| value.as_str())
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| "kanban_id required".to_string())?;
+    let values = args
+        .get("cards")
+        .and_then(|value| value.as_array())
+        .ok_or_else(|| "cards required".to_string())?;
+    if values.is_empty() || values.len() > 50 {
+        return Err("cards must contain 1 to 50 creates".to_string());
+    }
+    let mut drafts = Vec::with_capacity(values.len());
+    for value in values {
+        let title = kanban_normalize_title(
+            value
+                .get("title")
+                .and_then(|item| item.as_str())
+                .ok_or_else(|| "title required".to_string())?,
+        )?;
+        let body = kanban_normalize_body(
+            value.get("body").and_then(|item| item.as_str()).unwrap_or(""),
+        )?;
+        let tags = match value.get("tags") {
+            Some(item) => kanban_normalize_tags(item)?,
+            None => Vec::new(),
+        };
+        let status = value
+            .get("status")
+            .and_then(|item| item.as_str())
+            .unwrap_or("todo")
+            .to_string();
+        kanban_require_status(&status)?;
+        let sa_id = match value.get("sa_id") {
+            Some(item) => Some(kanban_normalize_sa_id(
+                item.as_str().ok_or_else(|| "sa_id required".to_string())?,
+            )?),
+            None => None,
+        };
+        if kanban_status_needs_sa_id(&status) && sa_id.is_none() {
+            return Err("sa_id required".to_string());
+        }
+        drafts.push(KanbanCardDraft {
+            title,
+            body,
+            status,
+            tags,
+            sa_id,
+        });
+    }
+    Ok(serde_json::json!({ "cards": kanban_create_cards(home, project_id, &drafts)? }))
+}
+
 fn kanban_mcp_result(id: serde_json::Value, value: serde_json::Value) -> Response<Body> {
     Json(serde_json::json!({
         "jsonrpc": "2.0",
@@ -433,6 +488,34 @@ fn kanban_mcp_tools() -> serde_json::Value {
                     }
                 },
                 "required": ["cards"]
+            }
+        },
+        {
+            "name": "kanban_create",
+            "description": "Create cards in one kanban.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "kanban_id": {"type": "string", "description": "Required kanban id."},
+                    "cards": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 50,
+                        "description": "Cards to create.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "title": {"type": "string", "description": "Required card title."},
+                                "body": {"type": "string", "description": "Card details."},
+                                "tags": {"type": "array", "items": {"type": "string"}, "description": "Card tags."},
+                                "status": {"type": "string", "enum": ["todo", "in_progress", "in_review", "done", "escalated", "cancelled"], "description": "Defaults to todo."},
+                                "sa_id": {"type": "string", "description": "Required for in_progress or in_review."}
+                            },
+                            "required": ["title"]
+                        }
+                    }
+                },
+                "required": ["kanban_id", "cards"]
             }
         }
     ])

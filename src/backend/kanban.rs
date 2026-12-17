@@ -156,10 +156,39 @@ fn kanban_create_card(
     body: &str,
     status: &str,
     tags: &[String],
+    sa_id: Option<&str>,
 ) -> Result<serde_json::Value, String> {
+    let created = kanban_create_cards(
+        home,
+        project_id,
+        &[KanbanCardDraft {
+            title: title.to_string(),
+            body: body.to_string(),
+            status: status.to_string(),
+            tags: tags.to_vec(),
+            sa_id: sa_id.map(str::to_string),
+        }],
+    )?;
+    created
+        .into_iter()
+        .next()
+        .ok_or_else(|| "card not created".to_string())
+}
+
+struct KanbanCardDraft {
+    title: String,
+    body: String,
+    status: String,
+    tags: Vec<String>,
+    sa_id: Option<String>,
+}
+
+fn kanban_create_cards(
+    home: &Path,
+    project_id: &str,
+    drafts: &[KanbanCardDraft],
+) -> Result<Vec<serde_json::Value>, String> {
     let mut conn = kanban_open(home)?;
-    let id = kanban_new_id()?;
-    let now = now_secs() as i64;
     let tx = conn
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|err| err.to_string())?;
@@ -173,28 +202,47 @@ fn kanban_create_card(
     if exists == 0 {
         return Err("project not found".to_string());
     }
-    kanban_require_status(status)?;
-    let tags_json = serde_json::to_string(tags).map_err(|err| err.to_string())?;
-    tx.execute(
-        "INSERT INTO cards (
-            id, project_id, title, body, tags_json, status, position, created_at, updated_at
-        ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, -1, ?7, ?7)",
-        rusqlite::params![id, project_id, title, body, tags_json, status, now],
-    )
-    .map_err(|err| err.to_string())?;
-    kanban_renumber(&tx, project_id, status)?;
+    let mut cards = Vec::with_capacity(drafts.len());
+    for draft in drafts {
+        kanban_require_status(&draft.status)?;
+        let id = kanban_new_id()?;
+        let now = now_secs() as i64;
+        let tags_json = serde_json::to_string(&draft.tags).map_err(|err| err.to_string())?;
+        tx.execute(
+            "INSERT INTO cards (
+                id, project_id, title, body, tags_json, status, position, created_at, updated_at, sa_id
+            ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, -1, ?7, ?7, ?8)",
+            rusqlite::params![
+                id,
+                project_id,
+                draft.title,
+                draft.body,
+                tags_json,
+                draft.status,
+                now,
+                draft.sa_id
+            ],
+        )
+        .map_err(|err| err.to_string())?;
+        kanban_renumber(&tx, project_id, &draft.status)?;
+        let position: i64 = tx
+            .query_row("SELECT position FROM cards WHERE id = ?1", [&id], |row| row.get(0))
+            .map_err(|err| err.to_string())?;
+        cards.push(serde_json::json!({
+            "id": id,
+            "project_id": project_id,
+            "title": draft.title,
+            "body": draft.body,
+            "tags": draft.tags,
+            "status": draft.status,
+            "position": position,
+            "created_at": now,
+            "updated_at": now,
+            "sa_id": draft.sa_id
+        }));
+    }
     tx.commit().map_err(|err| err.to_string())?;
-    Ok(serde_json::json!({
-        "id": id,
-        "project_id": project_id,
-        "title": title,
-        "body": body,
-        "tags": tags,
-        "status": status,
-        "position": 0,
-        "created_at": now,
-        "updated_at": now
-    }))
+    Ok(cards)
 }
 
 fn kanban_get_project(home: &Path, project_id: &str) -> Result<serde_json::Value, String> {
@@ -342,7 +390,7 @@ async fn create_kanban_card(
     };
     let home = state.hermes_home.clone();
     let result = tokio::task::spawn_blocking(move || {
-        kanban_create_card(&home, &project_id, &title, &card_body, &status, &tags)
+        kanban_create_card(&home, &project_id, &title, &card_body, &status, &tags, None)
     })
     .await;
     kanban_json(result.unwrap_or_else(|_| Err("kanban task failed".to_string())))
