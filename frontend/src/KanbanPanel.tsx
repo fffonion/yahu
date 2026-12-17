@@ -271,6 +271,7 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
   const [dropStatus, setDropStatus] = useState<string | null>(null);
   const [cardMenu, setCardMenu] = useState<{ x: number; y: number; id: string; saId: string } | null>(null);
   const [subagentView, setSubagentView] = useState<{ sessionId: string; focusSessionId?: string } | null>(null);
+  const [cardNotice, setCardNotice] = useState('');
   const [titleQuery, setTitleQuery] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [tagMenuOpen, setTagMenuOpen] = useState(false);
@@ -356,20 +357,31 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
   };
   const loadCardDelegation = async (saId: string) => {
     setCardMenu(null);
+    setCardNotice('');
     if (!saId) throw new Error(t('kanban.delegationMissing'));
     return kanbanJson(kanbanDelegationUrl(saId)) as Promise<{ session_id?: string; subagent_session_id?: string; subagent_running?: boolean }>;
   };
   const openCardSession = async (saId: string) => {
-    const link = await loadCardDelegation(saId);
-    if (!link.session_id) throw new Error(t('kanban.delegationMissing'));
-    if (pushHashRoute(window.history, window.location.hash, { mode: 'chat', sessionId: link.session_id })) {
-      window.dispatchEvent(new PopStateEvent('popstate'));
+    try {
+      const link = await loadCardDelegation(saId);
+      if (!link.session_id) throw new Error(t('kanban.delegationMissing'));
+      if (pushHashRoute(window.history, window.location.hash, { mode: 'chat', sessionId: link.session_id })) {
+        window.dispatchEvent(new PopStateEvent('popstate'));
+      }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '';
+      setCardNotice(!message || message === 'delegation not found' ? t('kanban.delegationMissing') : message);
     }
   };
   const openCardSubagent = async (saId: string) => {
-    const link = await loadCardDelegation(saId);
-    if (!link.session_id) throw new Error(t('kanban.delegationMissing'));
-    setSubagentView({ sessionId: link.session_id, focusSessionId: link.subagent_session_id || undefined });
+    try {
+      const link = await loadCardDelegation(saId);
+      if (!link.session_id) throw new Error(t('kanban.delegationMissing'));
+      setSubagentView({ sessionId: link.session_id, focusSessionId: link.subagent_session_id || undefined });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '';
+      setCardNotice(!message || message === 'delegation not found' ? t('kanban.delegationMissing') : message);
+    }
   };
 
   const onPointerUp = async (event: PointerEvent) => {
@@ -516,10 +528,16 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
     {projectId ? <KanbanHistory projectId={projectId} revision={historyRevision} collapsed={historyCollapsed} onToggle={() => setHistoryCollapsed(value => { const next = !value; localStorage.setItem('kanbanHistoryCollapsed', next ? '1' : '0'); return next; })} /> : null}
     </div>
     {cardMenu && <div className="session-context-menu" role="menu" style={{ left: cardMenu.x, top: cardMenu.y }} onContextMenu={event => event.preventDefault()}>
-      <button type="button" role="menuitem" onClick={() => openCardSession(cardMenu.saId).catch(err => setStatus(err.message))}><MessageSquare /> {t('kanban.viewSession')}</button>
-      <button type="button" role="menuitem" onClick={() => openCardSubagent(cardMenu.saId).catch(err => setStatus(err.message))}><Bot /> {t('kanban.viewSubagent')}</button>
+      <button type="button" role="menuitem" onClick={() => { void openCardSession(cardMenu.saId); }}><MessageSquare /> {t('kanban.viewSession')}</button>
+      <button type="button" role="menuitem" onClick={() => { void openCardSubagent(cardMenu.saId); }}><Bot /> {t('kanban.viewSubagent')}</button>
       <button type="button" role="menuitem" className="danger" onClick={() => deleteCard(cardMenu.id).catch(err => setStatus(err.message))}><Trash2 /> {t('kanban.delete')}</button>
     </div>}
+    {cardNotice && createPortal(<div className="dialog-backdrop" onClick={() => setCardNotice('')}>
+      <div className="dialog-card" role="alertdialog" aria-label={cardNotice} onClick={event => event.stopPropagation()}>
+        <p>{cardNotice}</p>
+        <div className="dialog-actions"><button type="button" onClick={() => setCardNotice('')}>{t('dialog.cancel')}</button></div>
+      </div>
+    </div>, document.body)}
     {subagentView && createPortal(<div className="dialog-backdrop" onClick={() => setSubagentView(null)}>
       <div className="dialog-card kanban-subagent-dialog" role="dialog" aria-label={t('subagents.title')} onClick={event => event.stopPropagation()}>
         <SubagentProgressStack sessionId={subagentView.sessionId} beforeTime={undefined} showReasoning showToolCalls compact={false} collapseToken={0} focusSessionId={subagentView.focusSessionId} />

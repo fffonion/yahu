@@ -167,6 +167,7 @@ describe('kanban board', () => {
     expect(source).toContain('kanbanDelegationUrl(saId)');
     expect(source).toContain("pushHashRoute(window.history, window.location.hash, { mode: 'chat', sessionId: link.session_id })");
     expect(source).toContain('<SubagentProgressStack');
+    expect(source).toContain('setCardNotice');
     expect(source).not.toContain('function SubagentTranscript');
   });
 
