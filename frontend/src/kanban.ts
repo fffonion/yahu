@@ -108,9 +108,64 @@ export function kanbanColumnFromRects(
 }
 
 export function kanbanEditorDraft(card: KanbanCard) {
-  return { title: card.title, body: card.body, tags: card.tags.join(', '), status: card.status };
+  return { title: card.title, body: card.body, tags: [...card.tags], status: card.status };
 }
 
 export function kanbanTagsFromDraft(value: string) {
   return value.split(',').map(tag => tag.trim()).filter(Boolean);
+}
+
+export const KANBAN_SHEET_MIN = 300;
+export const KANBAN_SHEET_MAX = 760;
+export const KANBAN_SHEET_DEFAULT = 420;
+const KANBAN_SHEET_STEP = 16;
+const KANBAN_TAG_TONES = 8;
+
+export function kanbanSheetWidth(value: number) {
+  if (!Number.isFinite(value)) return KANBAN_SHEET_DEFAULT;
+  return Math.round(Math.min(KANBAN_SHEET_MAX, Math.max(KANBAN_SHEET_MIN, value)));
+}
+
+export function readKanbanSheetWidth(value: string | null) {
+  if (value === null || value.trim() === '') return KANBAN_SHEET_DEFAULT;
+  return kanbanSheetWidth(Number(value));
+}
+
+export function kanbanSheetWidthFromPointer(clientX: number, sheetRight: number) {
+  return kanbanSheetWidth(sheetRight - clientX);
+}
+
+export function kanbanSheetWidthFromKey(current: number, key: string) {
+  if (key === 'ArrowLeft') return kanbanSheetWidth(current + KANBAN_SHEET_STEP);
+  if (key === 'ArrowRight') return kanbanSheetWidth(current - KANBAN_SHEET_STEP);
+  if (key === 'Home') return KANBAN_SHEET_MIN;
+  if (key === 'End') return KANBAN_SHEET_MAX;
+  return current;
+}
+
+export function kanbanTagTone(tag: string) {
+  let hash = 0;
+  for (const char of tag.trim().toLowerCase()) hash = (hash * 33 + char.charCodeAt(0)) >>> 0;
+  return hash % KANBAN_TAG_TONES;
+}
+
+export function kanbanCardMatches(card: { title: string; tags: string[] }, query: { title?: string; tag?: string }) {
+  const title = (query.title ?? '').trim().toLowerCase();
+  const tag = (query.tag ?? '').trim().toLowerCase();
+  const titleOk = !title || card.title.toLowerCase().includes(title);
+  const tagOk = !tag || card.tags.some(item => item.toLowerCase().includes(tag));
+  return titleOk && tagOk;
+}
+
+export function kanbanAddTag(tags: string[], raw: string) {
+  const next = [...tags];
+  for (const part of raw.split(',')) {
+    const tag = part.trim();
+    if (tag && !next.some(item => item.toLowerCase() === tag.toLowerCase())) next.push(tag);
+  }
+  return next;
+}
+
+export function kanbanRemoveTag(tags: string[], tag: string) {
+  return tags.filter(item => item !== tag);
 }

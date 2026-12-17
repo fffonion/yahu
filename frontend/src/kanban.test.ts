@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { applyKanbanDrop, kanbanCardFace, kanbanCardKey, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanSelectedProject, kanbanStatusLabel, type KanbanColumns } from './kanban';
+import { applyKanbanDrop, kanbanAddTag, kanbanCardFace, kanbanCardKey, kanbanCardMatches, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, readKanbanSheetWidth, type KanbanColumns } from './kanban';
 
 describe('kanban board', () => {
   test('labels escalated without the misspelling', () => {
@@ -101,8 +101,31 @@ describe('kanban board', () => {
     expect(kanbanEditorDraft({ id: 'c1', title: 'Ship', body: 'notes', tags: ['alpha'], status: 'escalated' })).toEqual({
       title: 'Ship',
       body: 'notes',
-      tags: 'alpha',
+      tags: ['alpha'],
       status: 'escalated',
     });
+  });
+
+  test('title and tag filters apply together', () => {
+    const card = { title: 'Ship the board', tags: ['alpha', 'beta'] };
+    expect(kanbanCardMatches(card, { title: 'ship', tag: 'alp' })).toBe(true);
+    expect(kanbanCardMatches(card, { title: 'ship', tag: 'missing' })).toBe(false);
+    expect(kanbanCardMatches(card, {})).toBe(true);
+  });
+
+  test('sheet width follows the left edge and stays clamped', () => {
+    expect(kanbanSheetWidthFromPointer(200, 700)).toBe(500);
+    expect(kanbanSheetWidthFromPointer(0, 100)).toBe(300);
+    expect(kanbanSheetWidthFromKey(420, 'ArrowLeft')).toBe(436);
+    expect(kanbanSheetWidthFromKey(420, 'Home')).toBe(300);
+    expect(readKanbanSheetWidth(null)).toBe(420);
+  });
+
+  test('a tag keeps one tone and edits one chip at a time', () => {
+    expect(kanbanTagTone('Alpha')).toBe(kanbanTagTone(' alpha '));
+    expect(kanbanTagTone('Alpha')).toBeGreaterThanOrEqual(0);
+    expect(kanbanTagTone('Alpha')).toBeLessThan(8);
+    expect(kanbanAddTag(['alpha'], 'beta, alpha')).toEqual(['alpha', 'beta']);
+    expect(kanbanRemoveTag(['alpha', 'beta'], 'alpha')).toEqual(['beta']);
   });
 });
