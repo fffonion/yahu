@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { applyKanbanDrop, kanbanAddTag, kanbanBoardTags, kanbanCardFace, kanbanCardKey, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanHistoryRatio, kanbanHistoryShowsAgent, kanbanHistoryTimeAt, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, readKanbanSheetWidth, type KanbanColumns } from './kanban';
 
 describe('kanban board', () => {
@@ -141,5 +142,16 @@ describe('kanban board', () => {
     expect(kanbanHistoryShowsAgent('Agent')).toBe(true);
     expect(kanbanHistoryShowsAgent(undefined)).toBe(false);
     expect(kanbanHistoryShowsAgent('api')).toBe(false);
+  });
+
+  test('project menu renames before delete', () => {
+    const source = readFileSync(new URL('./KanbanPanel.tsx', import.meta.url), 'utf8');
+    const menu = source.slice(source.indexOf('projectMenu &&'), source.indexOf('export function KanbanPanel'));
+    const rename = menu.indexOf("t('kanban.rename')");
+    const remove = menu.indexOf("t('kanban.delete')");
+    expect(rename).toBeGreaterThan(-1);
+    expect(remove).toBeGreaterThan(rename);
+    expect(source).toContain('renameProject');
+    expect(source).toContain("kanbanJson(`/kanban/projects/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) })");
   });
 });

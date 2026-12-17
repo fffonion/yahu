@@ -525,7 +525,9 @@ fn app_router(state: Arc<AppState>) -> Router {
         )
         .route(
             "/kanban/projects/{project_id}",
-            get(get_kanban_project).delete(delete_kanban_project),
+            get(get_kanban_project)
+                .patch(rename_kanban_project)
+                .delete(delete_kanban_project),
         )
         .route(
             "/kanban/projects/{project_id}/cards",

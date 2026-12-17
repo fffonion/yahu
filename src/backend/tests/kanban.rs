@@ -2029,3 +2029,59 @@
         assert_eq!(jumped["events"][0]["created_at"], ranged["oldest"]);
         assert_eq!(jumped["events"][0]["seq"], events.last().unwrap()["seq"]);
     }
+
+    #[tokio::test]
+    async fn kanban_project_rename_keeps_cards_and_rejects_blank_names() {
+        let temp = tempfile::tempdir().unwrap();
+        let state = Arc::new(test_app_state(String::new(), temp.path()));
+        let created = kanban_response_json(
+            create_kanban_project(
+                State(state.clone()),
+                Json(serde_json::json!({"name": "Before"})),
+            )
+            .await,
+        )
+        .await;
+        let project_id = created["id"].as_str().unwrap().to_string();
+        kanban_response_json(
+            create_kanban_card(
+                State(state.clone()),
+                AxumPath(project_id.clone()),
+                Json(serde_json::json!({"title": "Kept"})),
+            )
+            .await,
+        )
+        .await;
+        let renamed = kanban_response_json(
+            rename_kanban_project(
+                State(state.clone()),
+                AxumPath(project_id.clone()),
+                Json(serde_json::json!({"name": "  After  "})),
+            )
+            .await,
+        )
+        .await;
+        assert_eq!(renamed["name"], "After");
+        let listed = kanban_response_json(list_kanban_projects(State(state.clone())).await).await;
+        assert_eq!(listed["projects"][0]["name"], "After");
+        let board = kanban_response_json(
+            get_kanban_project(State(state.clone()), AxumPath(project_id.clone())).await,
+        )
+        .await;
+        assert_eq!(board["name"], "After");
+        assert_eq!(kanban_column_titles(&board, "todo"), vec!["Kept".to_string()]);
+        let blank = rename_kanban_project(
+            State(state.clone()),
+            AxumPath(project_id.clone()),
+            Json(serde_json::json!({"name": "   "})),
+        )
+        .await;
+        assert_eq!(blank.status(), StatusCode::BAD_REQUEST);
+        let missing = rename_kanban_project(
+            State(state),
+            AxumPath("missing".to_string()),
+            Json(serde_json::json!({"name": "Nope"})),
+        )
+        .await;
+        assert_eq!(missing.status(), StatusCode::BAD_REQUEST);
+    }

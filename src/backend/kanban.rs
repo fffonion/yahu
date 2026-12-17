@@ -143,6 +143,17 @@ fn kanban_normalize_tags(value: &serde_json::Value) -> Result<Vec<String>, Strin
     Ok(normalized)
 }
 
+fn kanban_normalize_name(value: &str) -> Result<String, String> {
+    let name = value.trim();
+    if name.is_empty() {
+        return Err("name required".to_string());
+    }
+    if name.chars().count() > 200 {
+        return Err("name too long".to_string());
+    }
+    Ok(name.to_string())
+}
+
 fn kanban_normalize_title(value: &str) -> Result<String, String> {
     let title = value.trim();
     if title.is_empty() {
@@ -439,6 +450,22 @@ async fn delete_kanban_project(
     kanban_json(result.unwrap_or_else(|_| Err("kanban task failed".to_string())))
 }
 
+async fn rename_kanban_project(
+    State(state): State<Arc<AppState>>,
+    AxumPath(project_id): AxumPath<String>,
+    Json(body): Json<serde_json::Value>,
+) -> Response<Body> {
+    let name = body
+        .get("name")
+        .and_then(|value| value.as_str())
+        .unwrap_or("")
+        .to_string();
+    let home = state.hermes_home.clone();
+    let result =
+        tokio::task::spawn_blocking(move || kanban_rename_project(&home, &project_id, &name)).await;
+    kanban_json(result.unwrap_or_else(|_| Err("kanban task failed".to_string())))
+}
+
 fn kanban_patch_card(
     home: &Path,
     card_id: &str,
@@ -626,6 +653,25 @@ fn kanban_delete_project(home: &Path, project_id: &str) -> Result<serde_json::Va
     .map_err(|err| err.to_string())?;
     tx.commit().map_err(|err| err.to_string())?;
     Ok(serde_json::json!({ "id": project_id }))
+}
+
+fn kanban_rename_project(
+    home: &Path,
+    project_id: &str,
+    name: &str,
+) -> Result<serde_json::Value, String> {
+    let name = kanban_normalize_name(name)?;
+    let conn = kanban_open(home)?;
+    let updated = conn
+        .execute(
+            "UPDATE projects SET name = ?1 WHERE id = ?2",
+            rusqlite::params![name, project_id],
+        )
+        .map_err(|err| err.to_string())?;
+    if updated == 0 {
+        return Err("project not found".to_string());
+    }
+    Ok(serde_json::json!({ "id": project_id, "name": name }))
 }
 
 fn kanban_apply_ids(

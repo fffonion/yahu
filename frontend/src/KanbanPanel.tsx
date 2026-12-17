@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { Columns3, Plus, Trash2 } from 'lucide-react';
+import { Columns3, Pencil, Plus, Trash2 } from 'lucide-react';
 import { t } from './i18n';
 import {
   KANBAN_SHEET_MAX,
@@ -198,7 +198,7 @@ export function currentKanbanProjectId() {
   return selection.projectId;
 }
 
-export function KanbanSidebar({ setStatus, closeMobileSidebar, requestConfirm, routeProjectId = '', onProjectRoute }: { setStatus: (value: string) => void; closeMobileSidebar: () => void; requestConfirm: (title: string, message: string, danger?: boolean) => Promise<boolean>; routeProjectId?: string; onProjectRoute: (id: string, replace?: boolean) => void }) {
+export function KanbanSidebar({ setStatus, closeMobileSidebar, requestConfirm, requestPrompt, routeProjectId = '', onProjectRoute }: { setStatus: (value: string) => void; closeMobileSidebar: () => void; requestConfirm: (title: string, message: string, danger?: boolean) => Promise<boolean>; requestPrompt: (title: string, message: string, value?: string) => Promise<string | null>; routeProjectId?: string; onProjectRoute: (id: string, replace?: boolean) => void }) {
   const { projects, projectId } = useKanbanSelection();
   const [projectMenu, setProjectMenu] = useState<{ x: number; y: number; id: string } | null>(null);
   useEffect(() => {
@@ -226,6 +226,14 @@ export function KanbanSidebar({ setStatus, closeMobileSidebar, requestConfirm, r
     await loadKanbanProjects();
     if (selection.projectId) onProjectRoute(selection.projectId, true);
   };
+  const renameProject = async (id: string) => {
+    const current = projects.find(project => project.id === id)?.name || '';
+    setProjectMenu(null);
+    const name = (await requestPrompt(t('kanban.renameProject'), t('kanban.renameProjectMessage'), current))?.trim();
+    if (!name || name === current) return;
+    await kanbanJson(`/kanban/projects/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) });
+    await loadKanbanProjects(id);
+  };
   return <>
     <div className="cron-sidebar-head">
       <div><h2>{t('kanban.project')}</h2></div>
@@ -245,6 +253,7 @@ export function KanbanSidebar({ setStatus, closeMobileSidebar, requestConfirm, r
       </button>)}
     </div>
     {projectMenu && createPortal(<div className="session-context-menu" role="menu" style={{ left: projectMenu.x, top: projectMenu.y }} onContextMenu={event => event.preventDefault()}>
+      <button type="button" role="menuitem" onClick={() => renameProject(projectMenu.id).catch(err => setStatus(err.message))}><Pencil /> {t('kanban.rename')}</button>
       <button type="button" role="menuitem" className="danger" onClick={() => deleteProject(projectMenu.id).catch(err => setStatus(err.message))}><Trash2 /> {t('kanban.delete')}</button>
     </div>, document.body)}
   </>;
