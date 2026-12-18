@@ -244,7 +244,7 @@ describe('subagent progress UI', () => {
     expect(source).toContain('socket.onmessage = (event) => {\n        if (stopped) return;');
     expect(source).toContain("aria-label={`${completed ? node.task : t('subagents.title')}: ${statusLabel(node.status)}`}");
     expect(source).toContain('export function SubagentProgressStack');
-    expect(source.indexOf('{goal && <SubagentGoalPanel goal={goal}')).toBeLessThan(source.indexOf('{showCursorBar && <SubagentProgressCard'));
+    expect(source.indexOf('{showGoal && goal && <SubagentGoalPanel goal={goal}')).toBeLessThan(source.indexOf('{showCursorBar && <SubagentProgressCard'));
     expect(source).toContain('tone="cursor"');
     expect(source).toContain('tone="latest"');
     expect(source).toContain("<span className=\"subagent-progress-heading\"><strong>{t('subagents.title')}</strong>");
@@ -362,7 +362,7 @@ describe('subagent progress UI', () => {
   test('shows one independently folded amber plan alongside the Goal', () => {
     const cardSource = card();
     expect(cardSource).toContain('const sessionTodos = goal?.todos ?? latestSnapshot?.todos ?? [];');
-    expect(cardSource).toContain('{sessionTodos.length > 0 && <SubagentPlanPanel todos={sessionTodos} collapseToken={collapseToken} />}');
+    expect(cardSource).toContain('{showGoal && sessionTodos.length > 0 && <SubagentPlanPanel todos={sessionTodos} collapseToken={collapseToken} />}');
     expect(css()).toContain('.subagent-goal-panel.subagent-plan-panel{--subagent-goal-accent:var(--subagent-plan-accent)}');
     expect(cardSource).toContain('!visibleSnapshot.goal && !visibleSnapshot.subagents.length && !visibleSnapshot.error && !sessionTodos.length');
     expect(cardSource).toContain('export function SubagentPlanPanel({ todos, collapseToken }');

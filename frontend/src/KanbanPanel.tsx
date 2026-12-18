@@ -693,17 +693,18 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
     return () => { cancelled = true; };
   }, [cardRequest, projectId, setStatus]);
   useEffect(() => {
-    if (!draft) return;
+    if (!draft && !subagentView) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.preventDefault();
       event.stopPropagation();
       event.stopImmediatePropagation();
       setDraft(null);
+      setSubagentView(null);
     };
     window.addEventListener('keydown', onKey, true);
     return () => window.removeEventListener('keydown', onKey, true);
-  }, [draft]);
+  }, [draft, subagentView]);
   useEffect(() => {
     if (!cardMenu) return;
     const close = (event: Event) => {
@@ -846,7 +847,7 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
     setTagInput('');
   };
 
-  return <main className={`main-panel kanban-main${draft ? ' has-sheet' : ''}`} style={{ '--kanban-sheet-width': `${sheetWidth}px` } as CSSProperties} onPointerUp={onPointerUp}>
+  return <main className={`main-panel kanban-main${draft || subagentView ? ' has-sheet' : ''}`} style={{ '--kanban-sheet-width': `${sheetWidth}px` } as CSSProperties} onPointerUp={onPointerUp}>
     <header className="chat-header">
       {drawer}
       <div><h1>{t('nav.kanban')}</h1></div>
@@ -921,6 +922,14 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
           <button type="submit">{t('dialog.save')}</button>
         </div>
       </form>}
+      {subagentView && <aside className="kanban-sheet kanban-subagent-sheet" role="dialog" aria-label={t('subagents.title')} style={{ '--kanban-sheet-width': `${sheetWidth}px` } as CSSProperties}>
+        <button type="button" className="kanban-sheet-resize" role="separator" aria-orientation="vertical" aria-label={t('kanban.resize')} aria-valuemin={KANBAN_SHEET_MIN} aria-valuemax={KANBAN_SHEET_MAX} aria-valuenow={sheetWidth} onPointerDown={onResizeDown} onPointerMove={onResizeMove} onPointerUp={onResizeUp} onKeyDown={onResizeKey} />
+        <div className="kanban-sheet-head">
+          <strong>{t('subagents.title')}</strong>
+          <button type="button" aria-label={t('dialog.cancel')} onClick={() => setSubagentView(null)}>×</button>
+        </div>
+        <SubagentProgressStack sessionId={subagentView.sessionId} beforeTime={undefined} showReasoning showToolCalls compact={false} collapseToken={0} focusSessionId={subagentView.focusSessionId} showGoal={false} />
+      </aside>}
       </div>
     </div>
     </div>
@@ -933,12 +942,6 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
       <div className="dialog-card" role="alertdialog" aria-label={cardNotice} onClick={event => event.stopPropagation()}>
         <p>{cardNotice}</p>
         <div className="dialog-actions"><button type="button" onClick={() => setCardNotice('')}>{t('dialog.cancel')}</button></div>
-      </div>
-    </div>, document.body)}
-    {subagentView && createPortal(<div className="dialog-backdrop" onClick={() => setSubagentView(null)}>
-      <div className="dialog-card kanban-subagent-dialog" role="dialog" aria-label={t('subagents.title')} onClick={event => event.stopPropagation()}>
-        <SubagentProgressStack sessionId={subagentView.sessionId} beforeTime={undefined} showReasoning showToolCalls compact={false} collapseToken={0} focusSessionId={subagentView.focusSessionId} />
-        <div className="dialog-actions"><button type="button" onClick={() => setSubagentView(null)}>{t('dialog.cancel')}</button></div>
       </div>
     </div>, document.body)}
   </main>;

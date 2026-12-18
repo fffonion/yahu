@@ -281,7 +281,7 @@ export function SubagentProgressCard({ sessionId, beforeTime, showReasoning, sho
   </div>;
 }
 
-export function SubagentProgressStack({ sessionId, beforeTime, showReasoning, showToolCalls, compact, collapseToken, focusSessionId }: { sessionId: string; beforeTime: number | null | undefined; showReasoning: boolean; showToolCalls: boolean; compact: boolean; collapseToken: number; focusSessionId?: string }) {
+export function SubagentProgressStack({ sessionId, beforeTime, showReasoning, showToolCalls, compact, collapseToken, focusSessionId, showGoal = true }: { sessionId: string; beforeTime: number | null | undefined; showReasoning: boolean; showToolCalls: boolean; compact: boolean; collapseToken: number; focusSessionId?: string; showGoal?: boolean }) {
   const [latestSnapshot, setLatestSnapshot] = useState<SubagentProgressSnapshot | null>(null);
   const [latestReady, setLatestReady] = useState(false);
   const [nowSeconds, setNowSeconds] = useState(() => Date.now() / 1000);
@@ -306,8 +306,8 @@ export function SubagentProgressStack({ sessionId, beforeTime, showReasoning, sh
     return () => window.clearInterval(timer);
   }, [latestRunning, liveGoal]);
   return <div className="subagent-progress-stack">
-    {goal && <SubagentGoalPanel goal={goal} nowSeconds={nowSeconds} collapseToken={collapseToken} />}
-    {sessionTodos.length > 0 && <SubagentPlanPanel todos={sessionTodos} collapseToken={collapseToken} />}
+    {showGoal && goal && <SubagentGoalPanel goal={goal} nowSeconds={nowSeconds} collapseToken={collapseToken} />}
+    {showGoal && sessionTodos.length > 0 && <SubagentPlanPanel todos={sessionTodos} collapseToken={collapseToken} />}
     {showCursorBar && <SubagentProgressCard sessionId={sessionId} beforeTime={beforeTime} showReasoning={showReasoning} showToolCalls={showToolCalls} compact={compact} showGoal={false} standalone tone="cursor" collapseToken={collapseToken} />}
     <SubagentProgressCard sessionId={sessionId} beforeTime={undefined} showReasoning={showReasoning} showToolCalls={showToolCalls} compact={compact} showGoal={false} standalone tone="latest" collapseToken={collapseToken} onSnapshotChange={handleLatestSnapshot} focusSessionId={focusSessionId} />
   </div>;

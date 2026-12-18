@@ -87,6 +87,8 @@ describe('sidebar session list css', () => {
     expect(css).toContain('.kanban-sheet{position:absolute;inset:auto 0 calc(var(--mobile-bottom-nav-height) + 16px + env(safe-area-inset-bottom, 0px)) 0;width:auto;max-height:72%');
     expect(css).toContain('.kanban-sheet textarea{min-height:140px}');
     expect(css).toContain('.kanban-sheet-resize{display:none}');
+    // The subagent sheet reuses the card sheet chrome; it stacks its head and scrolling stack.
+    expect(css).toContain('.kanban-subagent-sheet{display:flex;flex-direction:column;align-content:stretch;overflow:hidden;padding:0}');
     expect(css).toContain('.kanban-sheet{position:absolute;top:0;right:0;bottom:0;width:var(--kanban-sheet-width,420px);max-width:100%;z-index:4;border-left:1px solid var(--border);background:var(--surface);padding:16px;display:grid;align-content:start;gap:10px;overflow:auto;box-shadow:var(--shadow)}');
     expect(css).not.toContain('box-shadow:-12px 0 28px color-mix(in srgb,var(--text) 8%,transparent)');
     expect(css).toContain('.kanban-dot[data-status="in_progress"],.kanban-count-dot[data-status="in_progress"]{background:var(--kanban-progress)}');

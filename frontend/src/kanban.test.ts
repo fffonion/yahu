@@ -285,7 +285,7 @@ describe('kanban board', () => {
 
   test('card menu opens the session and reuses the subagent stack', () => {
     const source = readFileSync(new URL('./KanbanPanel.tsx', import.meta.url), 'utf8');
-    const menu = source.slice(source.indexOf('cardMenu &&'), source.indexOf('subagentView &&'));
+    const menu = source.slice(source.indexOf('cardMenu &&'), source.indexOf('cardNotice &&'));
     const viewSession = menu.indexOf("t('kanban.viewSession')");
     const viewSubagent = menu.indexOf("t('kanban.viewSubagent')");
     const remove = menu.indexOf("t('kanban.delete')");
@@ -321,10 +321,20 @@ describe('kanban board', () => {
     expect(actions).not.toContain('button[type="submit"]');
   });
 
-  test('the card sheet starts at the title bar instead of below the filters', () => {
+  test('the card sheet keeps the filters at their normal width', () => {
     const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
     const source = readFileSync(new URL('./KanbanPanel.tsx', import.meta.url), 'utf8');
-    expect(styles).toContain('@media (min-width:761px){.kanban-board-wrap{position:static}.kanban-main.has-sheet .kanban-filters{width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding-right:calc(var(--kanban-sheet-width, 420px) + 12px);flex-wrap:wrap}.kanban-main.has-sheet .kanban-filters input,.kanban-main.has-sheet .kanban-tag-filter{flex:1 1 140px;width:auto;min-width:0}}');
-    expect(source).toContain("return <main className={`main-panel kanban-main${draft ? ' has-sheet' : ''}`} style={{ '--kanban-sheet-width': `${sheetWidth}px` } as CSSProperties}");
+    // The sheet anchors to the board area (below the filters), so opening it
+    // must not shrink or reflow the search and tag filter controls.
+    expect(styles).toContain('@media (min-width:761px){.kanban-board-wrap{position:relative}.kanban-main.has-sheet .kanban-filters{padding-right:16px;flex-wrap:nowrap}.kanban-main.has-sheet .kanban-filters input{flex:0 1 220px;width:220px}.kanban-main.has-sheet .kanban-tag-filter{flex:0 1 220px;min-width:160px}}');
+    expect(styles).not.toContain('padding-right:calc(var(--kanban-sheet-width, 420px) + 12px)');
+    expect(source).toContain("return <main className={`main-panel kanban-main${draft || subagentView ? ' has-sheet' : ''}`} style={{ '--kanban-sheet-width': `${sheetWidth}px` } as CSSProperties}");
+  });
+
+  test('right-click subagent view uses the sheet and hides the goal and plan', () => {
+    const source = readFileSync(new URL('./KanbanPanel.tsx', import.meta.url), 'utf8');
+    expect(source).toContain('kanban-sheet kanban-subagent-sheet');
+    expect(source).toContain('showGoal={false}');
+    expect(source).not.toContain('dialog-card kanban-subagent-dialog');
   });
 });
