@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Bot, ChevronLeft, Columns3, MessageSquare, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { t } from './i18n';
@@ -32,6 +32,7 @@ import {
   kanbanHistoryHourStep,
   kanbanHistoryItemTop,
   kanbanHistoryNearestIndex,
+  kanbanHistoryPreviewBox,
   kanbanHistoryScrollForTime,
   kanbanHistoryTimeAt,
   kanbanHistoryVisibleIndex,
@@ -182,6 +183,27 @@ function kanbanHistoryTickText(createdAt: number) {
   };
 }
 
+const kanbanCards = new Map<string, KanbanCard>();
+
+function rememberKanbanCards(columns: KanbanColumns) {
+  kanbanCards.clear();
+  for (const cards of Object.values(columns)) {
+    for (const card of cards ?? []) kanbanCards.set(card.id, card);
+  }
+}
+
+async function kanbanCardForHistory(projectId: string, cardId: string) {
+  const cached = kanbanCards.get(cardId);
+  if (cached) return cached;
+  const body = await kanbanJson(`/kanban/projects/${encodeURIComponent(projectId)}`);
+  const next: KanbanColumns = {};
+  for (const column of (body.columns || []) as { status: KanbanStatus; cards: KanbanCard[] }[]) next[column.status] = column.cards;
+  rememberKanbanCards(next);
+  return kanbanCards.get(cardId) ?? null;
+}
+
+type HistoryPreview = { id: string; title: string; body: string; tags: string[]; top: number; left: number };
+
 export function KanbanHistoryAside() {
   const { projectId } = useKanbanSelection();
   const chrome = useKanbanHistoryChrome();
@@ -192,12 +214,17 @@ export function KanbanHistoryAside() {
   const [tip, setTip] = useState(false);
   const [tipAt, setTipAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now() / 1000);
+  const [preview, setPreview] = useState<HistoryPreview | null>(null);
   const [railHeight, setRailHeight] = useState(0);
   const loading = useRef(false);
   const stick = useRef(true);
   const scrubbingRef = useRef(false);
   const holdScroll = useRef(false);
   const listRef = useRef<HTMLDivElement>(null);
+  const previewRef = useRef<HTMLDivElement>(null);
+  const previewAnchor = useRef<HTMLElement | null>(null);
+  const previewToken = useRef(0);
+  const previewClose = useRef(0);
   const railRef = useRef<HTMLDivElement>(null);
   const resizeRef = useRef<{ pointerId: number; right: number } | null>(null);
 
@@ -290,6 +317,7 @@ export function KanbanHistoryAside() {
   }, [chrome.collapsed, projectId, chrome.revision]);
 
   const onScroll = () => {
+    setPreview(current => current ? null : current);
     const node = listRef.current;
     if (!node) return;
     if (holdScroll.current || scrubbingRef.current) {
@@ -428,6 +456,58 @@ export function KanbanHistoryAside() {
     setTipAt(null);
     settleTime(next);
   };
+  const closeHistoryPreview = () => {
+    window.clearTimeout(previewClose.current);
+    previewClose.current = window.setTimeout(() => {
+      previewToken.current += 1;
+      previewAnchor.current = null;
+      setPreview(null);
+    }, 80);
+  };
+  const keepHistoryPreview = () => window.clearTimeout(previewClose.current);
+  const openHistoryPreview = (item: KanbanHistoryEvent, target: HTMLElement) => {
+    window.clearTimeout(previewClose.current);
+    const token = previewToken.current + 1;
+    previewToken.current = token;
+    previewAnchor.current = target;
+    const rect = target.getBoundingClientRect();
+    const place = (card: KanbanCard | null) => {
+      if (previewToken.current !== token) return;
+      const box = kanbanHistoryPreviewBox(
+        { top: rect.top, left: rect.left, height: rect.height },
+        { width: window.innerWidth, height: window.innerHeight },
+        { width: 360, height: 120 },
+      );
+      setPreview({
+        id: item.id,
+        title: card?.title || item.title,
+        body: card?.body || '',
+        tags: card?.tags || [],
+        top: box.top,
+        left: box.left,
+      });
+    };
+    const cached = kanbanCards.get(item.card_id);
+    if (cached || !projectId) {
+      place(cached ?? null);
+      return;
+    }
+    void kanbanCardForHistory(projectId, item.card_id).then(place).catch(() => place(null));
+  };
+  useLayoutEffect(() => {
+    const node = previewRef.current;
+    const anchor = previewAnchor.current;
+    if (!preview || !node || !anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const panel = node.getBoundingClientRect();
+    const box = kanbanHistoryPreviewBox(
+      { top: rect.top, left: rect.left, height: rect.height },
+      { width: window.innerWidth, height: window.innerHeight },
+      { width: panel.width, height: panel.height },
+    );
+    if (Math.abs(box.top - preview.top) <= 1 && Math.abs(box.left - preview.left) <= 1) return;
+    setPreview(current => current && current.id === preview.id ? { ...current, top: box.top, left: box.left } : current);
+  }, [preview]);
   return <>
     <div className="sidebar-resize-handle workspace-resize-handle" role="separator" aria-label={t('kanban.historyResize')} aria-orientation="vertical" aria-valuemin={KANBAN_HISTORY_WIDTH_MIN} aria-valuemax={KANBAN_HISTORY_WIDTH_MAX} aria-valuenow={chrome.width} tabIndex={0} onPointerDown={beginResize} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize} onKeyDown={event => {
       const next = kanbanHistoryWidthFromKey(chrome.width, event.key);
@@ -439,7 +519,7 @@ export function KanbanHistoryAside() {
       <header className="workspace-head"><span className="panel-title">{t('kanban.history')}</span><span /><button type="button" aria-label={t('kanban.historyCollapse')} onClick={() => setKanbanHistoryCollapsed(true)}><X /></button></header>
       <div className="kanban-history-body">
         <div className="kanban-history-list" ref={listRef} onScroll={onScroll}>
-          {shownEvents.map(item => <button type="button" key={item.id} data-at={item.created_at} className="kanban-history-item" onClick={() => requestKanbanCard(item.card_id)}>
+          {shownEvents.map(item => <button type="button" key={item.id} data-at={item.created_at} className="kanban-history-item" onMouseEnter={event => openHistoryPreview(item, event.currentTarget)} onMouseLeave={closeHistoryPreview} onClick={() => { closeHistoryPreview(); requestKanbanCard(item.card_id); }}>
             <span className="kanban-dot" data-status={item.status} />
             <div className="kanban-history-copy">
               <div className="kanban-history-title"><span>{item.title}</span>{kanbanHistoryShowsAgent(item.source) ? <em className="kanban-history-agent">Agent</em> : null}</div>
@@ -459,6 +539,14 @@ export function KanbanHistoryAside() {
         </div>
       </div>
     </aside>
+    {preview ? createPortal(
+      <div ref={previewRef} className="kanban-history-card" role="note" style={{ top: preview.top, left: preview.left }} onMouseEnter={keepHistoryPreview} onMouseLeave={closeHistoryPreview}>
+        <strong>{preview.title}</strong>
+        <p>{preview.body}</p>
+        {preview.tags.length > 0 ? <div className="kanban-tags">{preview.tags.map(tag => <span key={tag} className="kanban-tag" data-tone={kanbanTagTone(tag)}>{tag}</span>)}</div> : null}
+      </div>,
+      document.body,
+    ) : null}
   </>;
 }
 
@@ -569,6 +657,8 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
     for (const column of (body.columns || []) as { status: KanbanStatus; cards: KanbanCard[] }[]) next[column.status] = column.cards;
     setColumns(next);
   });
+
+  useEffect(() => { rememberKanbanCards(columns); }, [columns]);
 
   useEffect(() => {
     if (!projectId) { setColumns({}); return; }

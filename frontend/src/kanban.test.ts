@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { applyKanbanDrop, kanbanAddTag, kanbanBoardTags, kanbanCardById, kanbanCardFace, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanHistoryHourAt, kanbanHistoryHourIndex, kanbanHistoryHourLabels, kanbanHistoryHourStart, kanbanHistoryAgo, kanbanHistoryHourStep, kanbanHistoryItemTop, kanbanHistoryNearestIndex, kanbanHistoryRailRatio, kanbanHistoryRatio, kanbanHistoryScrollForTime, kanbanHistoryShowsAgent, kanbanHistoryTicks, kanbanHistoryTimeAt, kanbanHistoryVisibleIndex, kanbanHistoryWidthFromKey, kanbanHistoryWidthFromPointer, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, readKanbanHistoryWidth, readKanbanSheetWidth, KANBAN_HISTORY_WINDOW, type KanbanColumns } from './kanban';
+import { applyKanbanDrop, kanbanAddTag, kanbanBoardTags, kanbanCardById, kanbanCardFace, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanHistoryHourAt, kanbanHistoryHourIndex, kanbanHistoryHourLabels, kanbanHistoryHourStart, kanbanHistoryAgo, kanbanHistoryHourStep, kanbanHistoryItemTop, kanbanHistoryNearestIndex, kanbanHistoryPreviewBox, kanbanHistoryRailRatio, kanbanHistoryRatio, kanbanHistoryScrollForTime, kanbanHistoryShowsAgent, kanbanHistoryTicks, kanbanHistoryTimeAt, kanbanHistoryVisibleIndex, kanbanHistoryWidthFromKey, kanbanHistoryWidthFromPointer, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, readKanbanHistoryWidth, readKanbanSheetWidth, KANBAN_HISTORY_WINDOW, type KanbanColumns } from './kanban';
 
 describe('kanban board', () => {
   test('labels escalated without the misspelling', () => {
@@ -170,7 +170,7 @@ describe('kanban board', () => {
     expect(styles).toContain('.kanban-board{grid-template-columns:1fr;grid-auto-rows:max-content;align-items:start;');
     expect(styles).toContain('.kanban-column{min-width:0;min-height:0;height:auto;overflow:hidden}.kanban-column[data-status="in_progress"]{order:1}.kanban-column[data-status="in_review"]{order:2}.kanban-column[data-status="todo"]{order:3}.kanban-column[data-status="done"]{order:4}.kanban-column{order:5}.kanban-card{touch-action:pan-y}');
     expect(panel).toContain('if (!kanbanPointerDrags(event.pointerType)) return;');
-    expect(panel).toContain('onClick={() => requestKanbanCard(item.card_id)}');
+    expect(panel).toContain('onClick={() => { closeHistoryPreview(); requestKanbanCard(item.card_id); }}');
     expect(panel).toContain('kanbanCardById');
   });
 
@@ -217,6 +217,14 @@ describe('kanban board', () => {
     expect(panel).toContain('kanban-history-tip');
     expect(panel).not.toContain('kanbanHistoryRatio(range.oldest, range.newest, events[0].created_at)');
     expect(styles).toContain('.kanban-history-tip{position:absolute;right:calc(100% + 8px);');
+    expect(kanbanHistoryPreviewBox({ top: 200, left: 900, height: 40 }, { width: 1280, height: 800 }, { width: 360, height: 180 })).toEqual({ left: 532, top: 200 });
+    expect(kanbanHistoryPreviewBox({ top: 700, left: 200, height: 40 }, { width: 1280, height: 800 }, { width: 360, height: 180 })).toEqual({ left: 8, top: 612 });
+    expect(panel).toContain('className="kanban-history-card" role="note"');
+    expect(panel).toContain('<p>{preview.body}</p>');
+    expect(panel).not.toContain('kanban-history-card" role="note" style={{ top: preview.top, left: preview.left }}><textarea');
+    expect(styles).toContain('.kanban-history-card p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.45}');
+    expect(styles).not.toContain('.kanban-history-card p{height:');
+    expect(styles).not.toContain('.kanban-history-card textarea');
   });
 
   test('project menu renames before delete', () => {

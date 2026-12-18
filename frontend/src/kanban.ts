@@ -166,6 +166,21 @@ export function kanbanTagTone(tag: string) {
   return hash % KANBAN_TAG_TONES;
 }
 
+export function kanbanHistoryPreviewBox(
+  item: { top: number; left: number; height: number },
+  viewport: { width: number; height: number },
+  panel: { width: number; height: number },
+) {
+  const gap = 8;
+  const margin = 8;
+  let left = item.left - gap - panel.width;
+  if (left < margin) left = margin;
+  if (left + panel.width > viewport.width - margin) left = Math.max(margin, viewport.width - margin - panel.width);
+  let top = item.top;
+  if (top + panel.height > viewport.height - margin) top = Math.max(margin, viewport.height - margin - panel.height);
+  return { left: Math.round(left), top: Math.round(top) };
+}
+
 export function kanbanBoardTags(cards: { tags: string[] }[]) {
   const seen = new Map<string, string>();
   for (const card of cards) {
