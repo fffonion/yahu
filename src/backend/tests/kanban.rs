@@ -24,19 +24,93 @@
     }
 
     #[test]
+    fn kanban_board_delta_events_include_only_incremental_changes_and_reach_global_watchers() {
+        let card = serde_json::json!({"id": "new", "title": "Created", "status": "todo"});
+        let event = kanban_board_delta_event(
+            "alpha",
+            vec![card.clone()],
+            vec!["gone".to_string()],
+            serde_json::json!({"todo": ["new", "keep"]}),
+        );
+        assert_eq!(event["cards"], serde_json::json!([card]));
+        assert_eq!(event["removed_ids"], serde_json::json!(["gone"]));
+        assert_eq!(event["columns"]["todo"], serde_json::json!(["new", "keep"]));
+        assert_eq!(kanban_frame_for(&event, "").unwrap().0, "board");
+        assert_eq!(kanban_frame_for(&event, "alpha").unwrap().0, "board");
+        assert!(kanban_frame_for(&event, "beta").is_none());
+    }
+
+    #[test]
     fn kanban_live_frames_keep_board_updates_on_the_watched_project() {
         let board = kanban_board_event("alpha");
         let other = kanban_board_event("beta");
-        let done = kanban_status_events("beta", "Ops", "card-1", "Ship it", "todo", "done");
-        let escalated = kanban_status_events("gamma", "Ops", "card-2", "Blocked", "in_review", "escalated");
-        let same = kanban_status_events("alpha", "Ops", "card-3", "Still done", "done", "done");
+        let done = [
+            kanban_board_delta_event("beta", Vec::new(), Vec::new(), serde_json::json!({})),
+            kanban_alert_event("beta", "Ops", "card-1", "Ship it", "done").unwrap(),
+        ];
+        let escalated = kanban_alert_event("gamma", "Ops", "card-2", "Blocked", "escalated").unwrap();
+        let same = kanban_board_event("alpha");
         assert_eq!(kanban_frame_for(&board, "alpha").unwrap().0, "board");
         assert!(kanban_frame_for(&other, "alpha").is_none());
         assert_eq!(done.len(), 2);
         assert_eq!(kanban_frame_for(&done[1], "alpha").unwrap().0, "alert");
-        assert_eq!(kanban_frame_for(&escalated[1], "alpha").unwrap().0, "alert");
-        assert_eq!(same.len(), 1);
-        assert!(kanban_frame_for(&same[0], "beta").is_none());
+        assert_eq!(kanban_frame_for(&escalated, "alpha").unwrap().0, "alert");
+        assert!(kanban_frame_for(&same, "beta").is_none());
+    }
+
+    #[tokio::test]
+    async fn card_mutations_publish_incremental_board_deltas() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut app_state = test_app_state(String::new(), temp.path());
+        let (kanban_events, _) = broadcast::channel::<String>(16);
+        app_state.kanban_events = kanban_events;
+        let state = Arc::new(app_state);
+        let project = kanban_response_json(
+            create_kanban_project(State(state.clone()), Json(serde_json::json!({"name": "Deltas"}))).await,
+        )
+        .await;
+        let project_id = project["id"].as_str().unwrap().to_string();
+        let mut events = state.kanban_events.subscribe();
+
+        let created = kanban_response_json(
+            create_kanban_card(
+                State(state.clone()),
+                AxumPath(project_id.clone()),
+                Json(serde_json::json!({"title": "Original", "body": "details"})),
+            )
+            .await,
+        )
+        .await;
+        let card_id = created["id"].as_str().unwrap().to_string();
+        let create_delta: serde_json::Value = serde_json::from_str(&events.try_recv().unwrap()).unwrap();
+        assert_eq!(create_delta["cards"][0]["id"], card_id);
+        assert_eq!(create_delta["cards"][0]["body"], "details");
+        assert_eq!(create_delta["columns"]["todo"], serde_json::json!([card_id]));
+
+        let _patched = kanban_response_json(
+            patch_kanban_card(
+                State(state.clone()),
+                AxumPath(card_id.clone()),
+                Json(serde_json::json!({"title": "Updated", "status": "done"})),
+            )
+            .await,
+        )
+        .await;
+        let patch_delta: serde_json::Value = serde_json::from_str(&events.try_recv().unwrap()).unwrap();
+        assert_eq!(patch_delta["cards"][0]["title"], "Updated");
+        assert_eq!(patch_delta["cards"][0]["status"], "done");
+        assert_eq!(patch_delta["columns"]["todo"], serde_json::json!([]));
+        assert_eq!(patch_delta["columns"]["done"], serde_json::json!([card_id]));
+        let alert: serde_json::Value = serde_json::from_str(&events.try_recv().unwrap()).unwrap();
+        assert_eq!(alert["kind"], "alert");
+
+        let _deleted = kanban_response_json(
+            delete_kanban_card(State(state), AxumPath(card_id.clone())).await,
+        )
+        .await;
+        let delete_delta: serde_json::Value = serde_json::from_str(&events.try_recv().unwrap()).unwrap();
+        assert_eq!(delete_delta["removed_ids"], serde_json::json!([card_id]));
+        assert_eq!(delete_delta["columns"]["done"], serde_json::json!([]));
     }
 
     #[tokio::test]
@@ -1304,7 +1378,10 @@
     #[tokio::test]
     async fn kanban_mcp_create_makes_a_batch_and_requires_kanban_id() {
         let temp = tempfile::tempdir().unwrap();
-        let state = Arc::new(test_app_state(String::new(), temp.path()));
+        let mut app_state = test_app_state(String::new(), temp.path());
+        let (kanban_events, _) = broadcast::channel::<String>(16);
+        app_state.kanban_events = kanban_events;
+        let state = Arc::new(app_state);
         let project = kanban_response_json(
             create_kanban_project(
                 State(state.clone()),
@@ -1333,6 +1410,7 @@
         )
         .await;
         assert!(kanban_column_titles(&board, "todo").is_empty());
+        let mut live_events = state.kanban_events.subscribe();
         let created = kanban_mcp_tool(
             state.clone(),
             &format!(
@@ -1340,6 +1418,10 @@
             ),
         )
         .await;
+        let delta: serde_json::Value = serde_json::from_str(&live_events.try_recv().unwrap()).unwrap();
+        assert_eq!(delta["cards"].as_array().unwrap().len(), 2);
+        assert_eq!(delta["columns"]["todo"].as_array().unwrap().len(), 1);
+        assert_eq!(delta["columns"]["in_review"].as_array().unwrap().len(), 1);
         assert_eq!(created["cards"].as_array().unwrap().len(), 2);
         assert_eq!(created["cards"][0]["status"], "todo");
         assert_eq!(created["cards"][0]["body"], "hello");
@@ -1721,7 +1803,10 @@
     #[tokio::test]
     async fn kanban_mcp_edit_call_applies_cards_atomically() {
         let temp = tempfile::tempdir().unwrap();
-        let state = Arc::new(test_app_state(String::new(), temp.path()));
+        let mut app_state = test_app_state(String::new(), temp.path());
+        let (kanban_events, _) = broadcast::channel::<String>(16);
+        app_state.kanban_events = kanban_events;
+        let state = Arc::new(app_state);
         let project = kanban_response_json(
             create_kanban_project(
                 State(state.clone()),
@@ -1761,6 +1846,7 @@
         let anchor_id = anchor["id"].as_str().unwrap();
         let alpha_id = alpha["id"].as_str().unwrap();
         let beta_id = beta["id"].as_str().unwrap();
+        let mut live_events = state.kanban_events.subscribe();
         let patched = kanban_mcp_tool(
             state.clone(),
             &format!(
@@ -1768,6 +1854,9 @@
             ),
         )
         .await;
+        let edit_delta: serde_json::Value = serde_json::from_str(&live_events.try_recv().unwrap()).unwrap();
+        assert_eq!(edit_delta["cards"].as_array().unwrap().len(), 2);
+        assert_eq!(edit_delta["cards"][0]["title"], "alpha renamed");
         let cards = patched["cards"].as_array().expect("plan edit returns cards");
         assert_eq!(cards[0]["id"], alpha_id);
         assert_eq!(cards[0]["title"], "alpha renamed");
@@ -1784,6 +1873,10 @@
             ),
         )
         .await;
+        let move_delta: serde_json::Value = serde_json::from_str(&live_events.try_recv().unwrap()).unwrap();
+        assert_eq!(move_delta["cards"][0]["status"], "done");
+        let move_alert: serde_json::Value = serde_json::from_str(&live_events.try_recv().unwrap()).unwrap();
+        assert_eq!(move_alert["kind"], "alert");
         assert_eq!(moved["cards"][0]["status"], "done");
         assert_eq!(moved["cards"][0]["title"], "alpha renamed");
         assert_eq!(moved["cards"][0]["body"], "alpha body");

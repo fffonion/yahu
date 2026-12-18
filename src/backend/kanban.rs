@@ -15,6 +15,79 @@ fn kanban_board_event(project_id: &str) -> serde_json::Value {
     serde_json::json!({"kind": "board", "project_id": project_id})
 }
 
+fn kanban_board_delta_event(
+    project_id: &str,
+    cards: Vec<serde_json::Value>,
+    removed_ids: Vec<String>,
+    columns: serde_json::Value,
+) -> serde_json::Value {
+    serde_json::json!({
+        "kind": "board",
+        "project_id": project_id,
+        "cards": cards,
+        "removed_ids": removed_ids,
+        "columns": columns,
+    })
+}
+
+fn kanban_column_ids(
+    conn: &rusqlite::Connection,
+    project_id: &str,
+    status: &str,
+) -> Result<Vec<String>, String> {
+    let mut stmt = conn
+        .prepare("SELECT id FROM cards WHERE project_id = ?1 AND status = ?2 ORDER BY priority, position, id")
+        .map_err(|err| err.to_string())?;
+    stmt.query_map(rusqlite::params![project_id, status], |row| row.get(0))
+        .map_err(|err| err.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| err.to_string())
+}
+
+fn kanban_columns_event(
+    conn: &rusqlite::Connection,
+    project_id: &str,
+    statuses: &[String],
+) -> Result<serde_json::Value, String> {
+    let mut columns = serde_json::Map::new();
+    for status in KANBAN_STATUSES {
+        if statuses.iter().any(|changed| changed == status) {
+            columns.insert(
+                status.to_string(),
+                serde_json::json!(kanban_column_ids(conn, project_id, status)?),
+            );
+        }
+    }
+    Ok(serde_json::Value::Object(columns))
+}
+
+fn kanban_card_json(
+    conn: &rusqlite::Connection,
+    card_id: &str,
+) -> Result<serde_json::Value, String> {
+    conn.query_row(
+        "SELECT id, project_id, title, body, tags_json, status, position, created_at, updated_at, sa_id, priority FROM cards WHERE id = ?1",
+        [card_id],
+        |row| {
+            let tags: String = row.get(4)?;
+            Ok(serde_json::json!({
+                "id": row.get::<_, String>(0)?,
+                "project_id": row.get::<_, String>(1)?,
+                "title": row.get::<_, String>(2)?,
+                "body": row.get::<_, String>(3)?,
+                "tags": serde_json::from_str::<Vec<String>>(&tags).unwrap_or_default(),
+                "status": row.get::<_, String>(5)?,
+                "position": row.get::<_, i64>(6)?,
+                "created_at": row.get::<_, i64>(7)?,
+                "updated_at": row.get::<_, i64>(8)?,
+                "sa_id": row.get::<_, Option<String>>(9)?,
+                "priority": row.get::<_, i64>(10)?,
+            }))
+        },
+    )
+    .map_err(|err| err.to_string())
+}
+
 fn kanban_alert_event(
     project_id: &str,
     project_name: &str,
@@ -35,28 +108,11 @@ fn kanban_alert_event(
     }))
 }
 
-fn kanban_status_events(
-    project_id: &str,
-    project_name: &str,
-    card_id: &str,
-    title: &str,
-    old_status: &str,
-    new_status: &str,
-) -> Vec<serde_json::Value> {
-    let mut events = vec![kanban_board_event(project_id)];
-    if old_status != new_status
-        && let Some(alert) = kanban_alert_event(project_id, project_name, card_id, title, new_status)
-    {
-        events.push(alert);
-    }
-    events
-}
-
 fn kanban_frame_for(event: &serde_json::Value, watched: &str) -> Option<(&'static str, String)> {
     let kind = event.get("kind").and_then(|value| value.as_str())?;
     let project_id = event.get("project_id").and_then(|value| value.as_str()).unwrap_or("");
     match kind {
-        "board" if project_id == watched => Some(("board", event.to_string())),
+        "board" if watched.is_empty() || project_id == watched => Some(("board", event.to_string())),
         "alert" => {
             let status = event.get("status").and_then(|value| value.as_str()).unwrap_or("");
             if kanban_alert_status(status) {
@@ -502,21 +558,28 @@ fn kanban_create_card(
         .into_iter()
         .next()
         .ok_or_else(|| "card not created".to_string())?;
-    let name = kanban_open(home)
-        .ok()
-        .map(|conn| kanban_project_name(&conn, project_id))
+    let metadata_conn = kanban_open(home).ok();
+    let name = metadata_conn
+        .as_ref()
+        .map(|conn| kanban_project_name(conn, project_id))
         .unwrap_or_default();
     let id = card["id"].as_str().unwrap_or("").to_string();
     let created_title = card["title"].as_str().unwrap_or("").to_string();
     let created_status = card["status"].as_str().unwrap_or("").to_string();
-    card["_live"] = serde_json::json!(kanban_status_events(
+    let columns = metadata_conn
+        .as_ref()
+        .and_then(|conn| kanban_columns_event(conn, project_id, std::slice::from_ref(&created_status)).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    let mut live = vec![kanban_board_delta_event(
         project_id,
-        &name,
-        &id,
-        &created_title,
-        "",
-        &created_status,
-    ));
+        vec![card.clone()],
+        Vec::new(),
+        columns,
+    )];
+    if let Some(alert) = kanban_alert_event(project_id, &name, &id, &created_title, &created_status) {
+        live.push(alert);
+    }
+    card["_live"] = serde_json::json!(live);
     Ok(card)
 }
 
@@ -926,17 +989,42 @@ fn kanban_patch_card(
     if changed {
         kanban_record_event(&tx, &project_id, card_id, &title, &current_status, None)?;
     }
+    let mut changed_statuses = Vec::new();
+    if current_status != old_status {
+        changed_statuses.extend([old_status.clone(), current_status.clone()]);
+    } else if body.get("ids").is_some() || priority != old_priority {
+        changed_statuses.push(current_status.clone());
+    }
+    let columns = kanban_columns_event(&tx, &project_id, &changed_statuses)?;
     let project_name = kanban_project_name(&tx, &project_id);
+    let card = kanban_card_json(&tx, card_id)?;
     tx.commit().map_err(|err| err.to_string())?;
-    Ok(serde_json::json!({
+    let mut live = vec![kanban_board_delta_event(
+        &project_id,
+        vec![card.clone()],
+        Vec::new(),
+        columns,
+    )];
+    if let Some(alert) = kanban_alert_event(
+        &project_id,
+        &project_name,
+        card_id,
+        &title,
+        &current_status,
+    ) && old_status != current_status
+    {
+        live.push(alert);
+    }
+    let mut result = serde_json::json!({
         "id": card_id,
         "project_id": project_id,
         "title": title,
         "body": card_body,
         "tags": tags,
         "priority": priority,
-        "_live": kanban_status_events(&project_id, &project_name, card_id, &title, &old_status, &current_status)
-    }))
+    });
+    result["_live"] = serde_json::json!(live);
+    Ok(result)
 }
 
 fn kanban_delete_card(home: &Path, card_id: &str) -> Result<serde_json::Value, String> {
@@ -967,8 +1055,17 @@ fn kanban_delete_card(home: &Path, card_id: &str) -> Result<serde_json::Value, S
     )
     .map_err(|err| err.to_string())?;
     kanban_renumber(&tx, &project_id, &status)?;
+    let columns = kanban_columns_event(&tx, &project_id, std::slice::from_ref(&status))?;
     tx.commit().map_err(|err| err.to_string())?;
-    Ok(serde_json::json!({ "id": card_id, "_live": [kanban_board_event(&project_id)] }))
+    Ok(serde_json::json!({
+        "id": card_id,
+        "_live": [kanban_board_delta_event(
+            &project_id,
+            Vec::new(),
+            vec![card_id.to_string()],
+            columns,
+        )]
+    }))
 }
 
 fn kanban_delete_project(home: &Path, project_id: &str) -> Result<serde_json::Value, String> {
@@ -1137,8 +1234,13 @@ fn kanban_reorder(
             kanban_record_event(&tx, project_id, id, title, status, None)?;
         }
     }
+    let columns = kanban_columns_event(&tx, project_id, &[status.to_string()])?;
     tx.commit().map_err(|err| err.to_string())?;
-    Ok(serde_json::json!({"status": status, "ids": ids, "_live": [kanban_board_event(project_id)]}))
+    Ok(serde_json::json!({
+        "status": status,
+        "ids": ids,
+        "_live": [kanban_board_delta_event(project_id, Vec::new(), Vec::new(), columns)]
+    }))
 }
 
 async fn reorder_kanban_column(

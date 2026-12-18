@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { applyKanbanDrop, kanbanAddTag, kanbanAlertText, kanbanBoardTags, kanbanCardById, kanbanCardFace, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanHistoryHourAt, kanbanHistoryHourIndex, kanbanHistoryHourLabels, kanbanHistoryHourStart, kanbanHistoryAgo, kanbanHistoryHourStep, kanbanHistoryItemTop, kanbanHistoryNearestIndex, kanbanHistoryPreviewBox, kanbanHistoryRailRatio, kanbanHistoryRatio, kanbanHistoryScrollForTime, kanbanHistoryShowsAgent, shouldCloseKanbanHistoryAfterSelection, kanbanHistoryTicks, kanbanHistoryTimeAt, kanbanHistoryVisibleIndex, kanbanHistoryWidthFromKey, kanbanHistoryWidthFromPointer, kanbanLiveFrame, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, notifyKanbanAlert, kanbanBrowserNotifyEnabled, readKanbanHistoryWidth, readKanbanSheetWidth, KANBAN_BROWSER_NOTIFY_KEY, KANBAN_HISTORY_WINDOW, type KanbanColumns } from './kanban';
+import { applyKanbanDrop, kanbanAddTag, kanbanAlertText, kanbanBoardTags, kanbanCardById, kanbanCardFace, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterDelta, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanHistoryHourAt, kanbanHistoryHourIndex, kanbanHistoryHourLabels, kanbanHistoryHourStart, kanbanHistoryAgo, kanbanHistoryHourStep, kanbanHistoryItemTop, kanbanHistoryNearestIndex, kanbanHistoryPreviewBox, kanbanHistoryRailRatio, kanbanHistoryRatio, kanbanHistoryScrollForTime, kanbanHistoryShowsAgent, shouldCloseKanbanHistoryAfterSelection, kanbanHistoryTicks, kanbanHistoryTimeAt, kanbanHistoryVisibleIndex, kanbanHistoryWidthFromKey, kanbanHistoryWidthFromPointer, kanbanLiveFrame, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, notifyKanbanAlert, kanbanBrowserNotifyEnabled, readKanbanHistoryWidth, readKanbanSheetWidth, KANBAN_BROWSER_NOTIFY_KEY, KANBAN_HISTORY_WINDOW, type KanbanColumns } from './kanban';
 
 describe('kanban board', () => {
   test('labels escalated without the misspelling', () => {
@@ -21,10 +21,15 @@ describe('kanban board', () => {
     expect(kanbanLiveFrame({ kind: 'alert', status: 'todo' }, 'alpha')).toBe('ignore');
     expect(kanbanAlertText({ title: 'Ship it', status: 'escalated', project_name: 'Ops' })).toEqual({ title: 'Ship it', body: 'Escalated · Ops' });
     const panel = readFileSync(new URL('./KanbanPanel.tsx', import.meta.url), 'utf8');
-    expect(panel).toContain('new EventSource(`/kanban/events?project=${encodeURIComponent(watched)}`)');
+    expect(panel).not.toContain('new EventSource(`/kanban/events?project=${encodeURIComponent(watched)}`)');
+    expect(panel).toContain('const cached = kanbanHistorySnapshots.get(projectId);');
+    expect(panel).toContain('`?after_seq=${newest.seq}&limit=100`');
     expect(panel).not.toContain('notifyKanbanAlert');
     const app = readFileSync(new URL('./App.tsx', import.meta.url), 'utf8');
     expect(app).toContain("new EventSource('/kanban/events?project=')");
+    expect(app).toContain("source.addEventListener('board'");
+    expect(app).toContain('applyKanbanBoardEvent((event as MessageEvent).data)');
+    expect(app).toContain("if (kanbanNotify) notifyKanbanAlert((event as MessageEvent).data)");
     expect(app).toContain("t('settings.kanbanNotify')");
   });
 
@@ -84,6 +89,34 @@ describe('kanban board', () => {
     expect(panel).toContain('<span className="kanban-key">{card.id}</span>');
     expect(panel).toContain("{draft.id ? draft.id : t('kanban.newCard')}");
     expect(panel).not.toContain('kanbanCardKey');
+  });
+
+  test('board deltas update changed cards, removals, and lane order while preserving other data', () => {
+    const current: KanbanColumns = {
+      todo: [
+        { id: 'keep', title: 'Keep', body: '', tags: [], status: 'todo' },
+        { id: 'move', title: 'Old title', body: '', tags: [], status: 'todo' },
+      ],
+      in_progress: [{ id: 'active', title: 'Active', body: '', tags: [], status: 'in_progress' }],
+      done: [{ id: 'gone', title: 'Gone', body: '', tags: [], status: 'done' }],
+    };
+    const next = kanbanColumnsAfterDelta(current, {
+      cards: [
+        { id: 'move', title: 'Updated', body: 'notes', tags: ['new'], status: 'in_progress' },
+        { id: 'created', title: 'Created', body: '', tags: [], status: 'todo' },
+      ],
+      removed_ids: ['gone'],
+      columns: {
+        todo: ['created', 'keep'],
+        in_progress: ['move', 'active'],
+        done: [],
+      },
+    });
+    expect(next.todo?.map(card => card.id)).toEqual(['created', 'keep']);
+    expect(next.in_progress?.map(card => card.id)).toEqual(['move', 'active']);
+    expect(next.in_progress?.[0]).toMatchObject({ title: 'Updated', body: 'notes', tags: ['new'] });
+    expect(next.done).toEqual([]);
+    expect(current.todo?.map(card => card.id)).toEqual(['keep', 'move']);
   });
 
   test('pointer drop moves a card without a drag library', () => {

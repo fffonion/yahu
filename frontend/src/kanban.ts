@@ -46,6 +46,35 @@ export function kanbanDelegationUrl(id: string) {
 
 export type KanbanColumns = Partial<Record<KanbanStatus, KanbanCard[]>>;
 
+export type KanbanBoardDelta = {
+  cards?: KanbanCard[];
+  removed_ids?: string[];
+  columns?: Partial<Record<KanbanStatus, string[]>>;
+};
+
+export function kanbanColumnsAfterDelta(board: KanbanColumns, delta: KanbanBoardDelta) {
+  const next: KanbanColumns = Object.fromEntries(KANBAN_STATUSES.map(status => [status, [...(board[status] ?? [])]]));
+  const removed = new Set(delta.removed_ids ?? []);
+  for (const status of KANBAN_STATUSES) next[status] = (next[status] ?? []).filter(card => !removed.has(card.id));
+  for (const card of delta.cards ?? []) {
+    for (const status of KANBAN_STATUSES) next[status] = (next[status] ?? []).filter(item => item.id !== card.id);
+    next[card.status] = [...(next[card.status] ?? []), card];
+  }
+  for (const status of KANBAN_STATUSES) {
+    const ids = delta.columns?.[status];
+    if (!ids) continue;
+    const cards = next[status] ?? [];
+    const byId = new Map(cards.map(card => [card.id, card]));
+    const ordered = ids.flatMap(id => {
+      const card = byId.get(id);
+      return card ? [card] : [];
+    });
+    const seen = new Set(ordered.map(card => card.id));
+    next[status] = [...ordered, ...cards.filter(card => !seen.has(card.id))];
+  }
+  return next;
+}
+
 export function applyKanbanDrop(board: KanbanColumns, drop: { cardId: string; status: KanbanStatus; beforeId?: string | null }) {
   const next: KanbanColumns = {};
   let moving: KanbanCard | undefined;

@@ -272,7 +272,9 @@ fn kanban_mcp_edit(home: &Path, args: &serde_json::Value) -> Result<serde_json::
         .map_err(|err| err.to_string())?;
     let mut cards = Vec::with_capacity(updates.len());
     let mut live = Vec::new();
-    let mut boarded = std::collections::HashSet::new();
+    let mut alerts = Vec::new();
+    let mut board_cards: HashMap<String, Vec<serde_json::Value>> = HashMap::new();
+    let mut board_statuses: HashMap<String, HashSet<String>> = HashMap::new();
     for update in updates {
         let id = update
             .get("id")
@@ -360,6 +362,7 @@ fn kanban_mcp_edit(home: &Path, args: &serde_json::Value) -> Result<serde_json::
             kanban_renumber(&tx, &project_id, &old_status)?;
             kanban_renumber(&tx, &project_id, &status)?;
         }
+        let card = kanban_card_json(&tx, id)?;
         cards.push(serde_json::json!({
             "id": id,
             "project_id": project_id,
@@ -379,17 +382,37 @@ fn kanban_mcp_edit(home: &Path, args: &serde_json::Value) -> Result<serde_json::
             || priority != old_priority;
         if changed {
             kanban_record_event(&tx, &project_id, id, &title, &status, Some("Agent"))?;
-        }
-        if boarded.insert(project_id.clone()) {
-            live.push(kanban_board_event(&project_id));
+            board_cards
+                .entry(project_id.clone())
+                .or_default()
+                .push(card);
+            let affected = board_statuses.entry(project_id.clone()).or_default();
+            affected.insert(status.clone());
+            if status != old_status {
+                affected.insert(old_status.clone());
+            }
         }
         if status != old_status {
             let project_name = kanban_project_name(&tx, &project_id);
             if let Some(alert) = kanban_alert_event(&project_id, &project_name, id, &title, &status) {
-                live.push(alert);
+                alerts.push(alert);
             }
         }
     }
+    for (project_id, changed_cards) in board_cards {
+        let statuses = board_statuses
+            .get(&project_id)
+            .map(|values| values.iter().cloned().collect::<Vec<_>>())
+            .unwrap_or_default();
+        let columns = kanban_columns_event(&tx, &project_id, &statuses)?;
+        live.push(kanban_board_delta_event(
+            &project_id,
+            changed_cards,
+            Vec::new(),
+            columns,
+        ));
+    }
+    live.extend(alerts);
     tx.commit().map_err(|err| err.to_string())?;
     Ok(serde_json::json!({"cards": cards, "_live": live}))
 }
@@ -450,11 +473,27 @@ fn kanban_mcp_create(home: &Path, args: &serde_json::Value) -> Result<serde_json
         });
     }
     let cards = kanban_create_cards(home, project_id, &drafts, Some("Agent"))?;
-    let name = kanban_open(home)
-        .ok()
-        .map(|conn| kanban_project_name(&conn, project_id))
+    let metadata_conn = kanban_open(home).ok();
+    let name = metadata_conn
+        .as_ref()
+        .map(|conn| kanban_project_name(conn, project_id))
         .unwrap_or_default();
-    let mut live = vec![kanban_board_event(project_id)];
+    let statuses = cards
+        .iter()
+        .filter_map(|card| card["status"].as_str().map(str::to_string))
+        .collect::<HashSet<_>>()
+        .into_iter()
+        .collect::<Vec<_>>();
+    let columns = metadata_conn
+        .as_ref()
+        .and_then(|conn| kanban_columns_event(conn, project_id, &statuses).ok())
+        .unwrap_or_else(|| serde_json::json!({}));
+    let mut live = vec![kanban_board_delta_event(
+        project_id,
+        cards.clone(),
+        Vec::new(),
+        columns,
+    )];
     for card in &cards {
         if let Some(alert) = kanban_alert_event(
             project_id,

@@ -17,6 +17,7 @@ import {
   kanbanCardSaId,
   kanbanDelegationUrl,
   kanbanColumnFromRects,
+  kanbanColumnsAfterDelta,
   kanbanColumnsAfterPersist,
   kanbanCreatedProject,
   kanbanDragMoved,
@@ -50,6 +51,7 @@ import {
   kanbanStatusLabel,
   kanbanTagTone,
   readKanbanSheetWidth,
+  type KanbanBoardDelta,
   type KanbanCard,
   type KanbanColumns,
   type KanbanStatus,
@@ -93,6 +95,14 @@ type KanbanHistoryEvent = {
   seq: number;
   source?: string;
 };
+
+type KanbanHistorySnapshot = { events: KanbanHistoryEvent[]; hasOlder: boolean; hasNewer: boolean };
+const kanbanHistorySnapshots = new Map<string, KanbanHistorySnapshot>();
+
+function updateKanbanHistorySnapshot(projectId: string, patch: Partial<KanbanHistorySnapshot>) {
+  const previous = kanbanHistorySnapshots.get(projectId) ?? { events: [], hasOlder: false, hasNewer: false };
+  kanbanHistorySnapshots.set(projectId, { ...previous, ...patch });
+}
 
 const HISTORY_COLLAPSED_KEY = 'kanbanHistoryCollapsed';
 const HISTORY_WIDTH_KEY = 'kanbanHistoryWidth';
@@ -181,6 +191,10 @@ function kanbanHistoryTickText(createdAt: number, now: number) {
 }
 
 const kanbanCards = new Map<string, KanbanCard>();
+const emptyKanbanColumns: KanbanColumns = Object.freeze({});
+const kanbanBoardSnapshots = new Map<string, KanbanColumns>();
+const kanbanBoardListeners = new Map<string, Set<() => void>>();
+const kanbanBoardRefreshes = new Map<string, Promise<KanbanColumns>>();
 
 function rememberKanbanCards(columns: KanbanColumns) {
   kanbanCards.clear();
@@ -189,14 +203,84 @@ function rememberKanbanCards(columns: KanbanColumns) {
   }
 }
 
+function kanbanColumnsFromResponse(body: { columns?: { status: KanbanStatus; cards: KanbanCard[] }[] }) {
+  const next: KanbanColumns = {};
+  for (const column of body.columns || []) next[column.status] = column.cards;
+  return next;
+}
+
+function kanbanBoardSnapshot(projectId: string) {
+  return kanbanBoardSnapshots.get(projectId) ?? emptyKanbanColumns;
+}
+
+function publishKanbanBoard(projectId: string, columns: KanbanColumns) {
+  kanbanBoardSnapshots.set(projectId, columns);
+  rememberKanbanCards(columns);
+  kanbanBoardListeners.get(projectId)?.forEach(listener => listener());
+}
+
+function useKanbanBoard(projectId: string) {
+  return useSyncExternalStore(
+    listener => {
+      if (!projectId) return () => {};
+      let listeners = kanbanBoardListeners.get(projectId);
+      if (!listeners) {
+        listeners = new Set();
+        kanbanBoardListeners.set(projectId, listeners);
+      }
+      listeners.add(listener);
+      return () => {
+        listeners?.delete(listener);
+        if (listeners?.size === 0) kanbanBoardListeners.delete(projectId);
+      };
+    },
+    () => projectId ? kanbanBoardSnapshot(projectId) : emptyKanbanColumns,
+    () => emptyKanbanColumns,
+  );
+}
+
+export function applyKanbanBoardEvent(data: string) {
+  let event: KanbanBoardDelta & { kind?: string; project_id?: string };
+  try { event = JSON.parse(data); } catch { return null; }
+  const projectId = event.project_id;
+  if (event.kind !== 'board') return null;
+  if (!projectId) return { projectIds: [...kanbanBoardSnapshots.keys()], refresh: true };
+  const snapshot = kanbanBoardSnapshots.get(projectId);
+  if (!snapshot) return { projectIds: [projectId], refresh: kanbanBoardRefreshes.has(projectId) };
+  const hasDelta = Array.isArray(event.cards) || Array.isArray(event.removed_ids) || Boolean(event.columns);
+  if (!hasDelta) return { projectIds: [projectId], refresh: true };
+  publishKanbanBoard(projectId, kanbanColumnsAfterDelta(snapshot, event));
+  return { projectIds: [projectId], refresh: false };
+}
+
+function fetchKanbanBoard(projectId: string) {
+  const existing = kanbanBoardRefreshes.get(projectId);
+  if (existing) return existing;
+  const pending = kanbanJson(`/kanban/projects/${encodeURIComponent(projectId)}`)
+    .then(body => {
+      const columns = kanbanColumnsFromResponse(body);
+      publishKanbanBoard(projectId, columns);
+      return columns;
+    })
+    .finally(() => kanbanBoardRefreshes.delete(projectId));
+  kanbanBoardRefreshes.set(projectId, pending);
+  return pending;
+}
+
+export function refreshKanbanBoard(projectId: string) {
+  if (!kanbanBoardSnapshots.has(projectId)) {
+    const pending = kanbanBoardRefreshes.get(projectId);
+    return pending ? pending.then(() => fetchKanbanBoard(projectId)).then(() => undefined) : Promise.resolve();
+  }
+  return fetchKanbanBoard(projectId).then(() => undefined);
+}
+
 async function kanbanCardForHistory(projectId: string, cardId: string) {
   const cached = kanbanCards.get(cardId);
   if (cached) return cached;
-  const body = await kanbanJson(`/kanban/projects/${encodeURIComponent(projectId)}`);
-  const next: KanbanColumns = {};
-  for (const column of (body.columns || []) as { status: KanbanStatus; cards: KanbanCard[] }[]) next[column.status] = column.cards;
-  rememberKanbanCards(next);
-  return kanbanCards.get(cardId) ?? null;
+  if (kanbanBoardSnapshots.has(projectId)) return kanbanCardById(kanbanBoardSnapshot(projectId), cardId);
+  const next = await fetchKanbanBoard(projectId);
+  return kanbanCardById(next, cardId);
 }
 
 type HistoryPreview = { id: string; title: string; body: string; tags: string[]; top: number; left: number };
@@ -204,9 +288,10 @@ type HistoryPreview = { id: string; title: string; body: string; tags: string[];
 export function KanbanHistoryAside() {
   const { projectId } = useKanbanSelection();
   const chrome = useKanbanHistoryChrome();
-  const [events, setEvents] = useState<KanbanHistoryEvent[]>([]);
-  const [hasOlder, setHasOlder] = useState(false);
-  const [hasNewer, setHasNewer] = useState(false);
+  const initialHistory = projectId ? kanbanHistorySnapshots.get(projectId) : undefined;
+  const [events, setEvents] = useState<KanbanHistoryEvent[]>(initialHistory?.events ?? []);
+  const [hasOlder, setHasOlder] = useState(initialHistory?.hasOlder ?? false);
+  const [hasNewer, setHasNewer] = useState(initialHistory?.hasNewer ?? false);
   const [anchor, setAnchor] = useState<number | null>(null);
   const [tip, setTip] = useState(false);
   const [tipAt, setTipAt] = useState<number | null>(null);
@@ -214,6 +299,8 @@ export function KanbanHistoryAside() {
   const [preview, setPreview] = useState<HistoryPreview | null>(null);
   const [railHeight, setRailHeight] = useState(0);
   const loading = useRef(false);
+  const initialLoading = useRef(false);
+  const pendingNewer = useRef(false);
   const stick = useRef(true);
   const scrubbingRef = useRef(false);
   const holdScroll = useRef(false);
@@ -240,26 +327,55 @@ export function KanbanHistoryAside() {
     const cutoff = Date.now() / 1000 - KANBAN_HISTORY_WINDOW;
     const raw = body.events || [];
     const page = raw.filter(item => item.created_at >= cutoff);
-    setEvents(current => {
-      const seen = new Set((mode === 'replace' ? [] : current).map(item => item.id));
-      const extra = page.filter(item => !seen.has(item.id));
-      const next = mode === 'replace' ? page : mode === 'older' ? [...current, ...extra] : [...extra, ...current];
-      return next.filter(item => item.created_at >= cutoff).sort((a, b) => b.seq - a.seq);
-    });
+    const previous = kanbanHistorySnapshots.get(projectId)?.events ?? [];
+    const seen = new Set((mode === 'replace' ? [] : previous).map(item => item.id));
+    const extra = page.filter(item => !seen.has(item.id));
+    const next = mode === 'replace' ? page : mode === 'older' ? [...previous, ...extra] : [...extra, ...previous];
+    const retained = next.filter(item => item.created_at >= cutoff).sort((a, b) => b.seq - a.seq);
+    updateKanbanHistorySnapshot(projectId, { events: retained });
+    const isActiveProject = currentKanbanProjectId() === projectId;
+    if (isActiveProject) setEvents(retained);
     const crossed = raw.some(item => item.created_at < cutoff);
-    if (mode !== 'newer') setHasOlder(!crossed && Boolean(body.has_older));
-    if (mode !== 'older') setHasNewer(Boolean(body.has_newer));
+    if (mode !== 'newer') {
+      const nextHasOlder = !crossed && Boolean(body.has_older);
+      if (isActiveProject) setHasOlder(nextHasOlder);
+      updateKanbanHistorySnapshot(projectId, { hasOlder: nextHasOlder });
+    }
+    if (mode !== 'older') {
+      const nextHasNewer = Boolean(body.has_newer);
+      if (isActiveProject) setHasNewer(nextHasNewer);
+      updateKanbanHistorySnapshot(projectId, { hasNewer: nextHasNewer });
+    }
   };
 
   const load = async (query: string, mode: 'replace' | 'older' | 'newer') => {
-    if (!projectId || loading.current) return;
+    if (!projectId) return;
+    if (loading.current) {
+      if (mode !== 'older') pendingNewer.current = true;
+      return;
+    }
     loading.current = true;
     try {
       applyPage(await kanbanJson(`/kanban/projects/${encodeURIComponent(projectId)}/history${query}`), mode);
-      stick.current = mode === 'replace' && !query.includes('at=');
+      if (mode === 'replace' && currentKanbanProjectId() === projectId) stick.current = !query.includes('at=');
     } finally {
       loading.current = false;
+      if (pendingNewer.current && !initialLoading.current) {
+        pendingNewer.current = false;
+        queueMicrotask(syncNewer);
+      }
     }
+  };
+
+  const syncNewer = () => {
+    if (!projectId || currentKanbanProjectId() !== projectId) return;
+    if (initialLoading.current || loading.current) {
+      pendingNewer.current = true;
+      return;
+    }
+    const newest = kanbanHistorySnapshots.get(projectId)?.events[0] ?? events[0];
+    if (newest) void load(`?after_seq=${newest.seq}&limit=100`, 'newer').catch(() => {});
+    else void load('?limit=100', 'replace').catch(() => {});
   };
 
   useEffect(() => {
@@ -268,10 +384,22 @@ export function KanbanHistoryAside() {
     stick.current = true;
     setAnchor(null);
     setTipAt(null);
+    const cached = kanbanHistorySnapshots.get(projectId);
+    if (cached) {
+      setEvents(cached.events);
+      setHasOlder(cached.hasOlder);
+      setHasNewer(cached.hasNewer);
+      return () => {
+        cancelled = true;
+        loading.current = false;
+        pendingNewer.current = false;
+      };
+    }
     setEvents([]);
     setHasOlder(false);
     setHasNewer(false);
     const run = async () => {
+      initialLoading.current = true;
       const cutoff = Date.now() / 1000 - KANBAN_HISTORY_WINDOW;
       let before: number | null = null;
       let mode: 'replace' | 'older' = 'replace';
@@ -287,6 +415,7 @@ export function KanbanHistoryAside() {
           const crossed = raw.length === 0 || !oldestPage || raw.some(item => item.created_at < cutoff) || !body.has_older;
           if (crossed) {
             setHasOlder(false);
+            updateKanbanHistorySnapshot(projectId, { hasOlder: false });
             break;
           }
           before = oldestPage.seq;
@@ -295,20 +424,44 @@ export function KanbanHistoryAside() {
           loading.current = false;
         }
       }
-      if (!cancelled) stick.current = true;
+      if (!cancelled) {
+        stick.current = true;
+        const newest = kanbanHistorySnapshots.get(projectId)?.events[0];
+        const syncNeeded = Boolean(newest) || pendingNewer.current;
+        pendingNewer.current = false;
+        initialLoading.current = false;
+        if (syncNeeded) {
+          const query = newest ? `?after_seq=${newest.seq}&limit=100` : '?limit=100';
+          await load(query, newest ? 'newer' : 'replace').catch(() => {});
+        }
+      } else {
+        initialLoading.current = false;
+        pendingNewer.current = false;
+      }
     };
-    void run();
+    void run().finally(() => {
+      initialLoading.current = false;
+      if (cancelled) pendingNewer.current = false;
+    });
     return () => {
       cancelled = true;
       loading.current = false;
+      initialLoading.current = false;
+      pendingNewer.current = false;
     };
+  }, [projectId]);
+
+  useEffect(() => {
+    if (!projectId || !kanbanHistorySnapshots.has(projectId)) return;
+    syncNewer();
   }, [projectId, chrome.revision]);
 
   useEffect(() => {
     if (chrome.collapsed || !projectId) return;
     const timer = window.setInterval(() => {
       if (!stick.current || loading.current || scrubbingRef.current) return;
-      void load('?limit=40', 'newer');
+      const newest = kanbanHistorySnapshots.get(projectId)?.events[0] ?? events[0];
+      if (newest) void load(`?after_seq=${newest.seq}&limit=100`, 'newer').catch(() => {});
     }, 4000);
     return () => window.clearInterval(timer);
   }, [chrome.collapsed, projectId, chrome.revision]);
@@ -628,7 +781,8 @@ export function KanbanSidebar({ setStatus, closeMobileSidebar, requestConfirm, r
 
 export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: (value: string) => void; requestConfirm: (title: string, message: string, danger?: boolean) => Promise<boolean>; drawer?: ReactNode }) {
   const { projectId } = useKanbanSelection();
-  const [columns, setColumns] = useState<KanbanColumns>({});
+  const columns = useKanbanBoard(projectId);
+  const setColumns = (next: KanbanColumns) => { if (projectId) publishKanbanBoard(projectId, next); };
   const [draft, setDraft] = useState<Draft | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
@@ -647,29 +801,12 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
   const resizeRef = useRef<{ pointerId: number; right: number } | null>(null);
   const dragOrigin = useRef({ x: 0, y: 0, moved: false });
 
-  const loadBoard = (id: string) => kanbanJson(`/kanban/projects/${id}`).then(body => {
-    const next: KanbanColumns = {};
-    for (const column of (body.columns || []) as { status: KanbanStatus; cards: KanbanCard[] }[]) next[column.status] = column.cards;
-    setColumns(next);
-  });
-
-  useEffect(() => { rememberKanbanCards(columns); }, [columns]);
+  const loadBoard = (id: string) => fetchKanbanBoard(id).then(() => {});
 
   useEffect(() => {
-    if (!projectId) { setColumns({}); return; }
+    if (!projectId || kanbanBoardSnapshots.has(projectId)) return;
     loadBoard(projectId).catch(err => setStatus(err.message));
   }, [projectId, setStatus]);
-  useEffect(() => {
-    if (!projectId) return;
-    const watched = projectId;
-    const source = new EventSource(`/kanban/events?project=${encodeURIComponent(watched)}`);
-    source.addEventListener('board', () => {
-      if (currentKanbanProjectId() !== watched) return;
-      loadBoard(watched).catch(() => {});
-      bumpKanbanHistory();
-    });
-    return () => source.close();
-  }, [projectId]);
   const cardRequest = useKanbanCardRequest();
   const openedCardToken = useRef(0);
   useEffect(() => {
@@ -677,13 +814,9 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
     const token = cardRequest.token;
     const id = cardRequest.id;
     let cancelled = false;
-    kanbanJson(`/kanban/projects/${projectId}`).then(body => {
+    const openCard = (card: KanbanCard | null) => {
       if (cancelled) return;
       openedCardToken.current = token;
-      const next: KanbanColumns = {};
-      for (const column of (body.columns || []) as { status: KanbanStatus; cards: KanbanCard[] }[]) next[column.status] = column.cards;
-      setColumns(next);
-      const card = kanbanCardById(next, id);
       if (!card) {
         setStatus(t('kanban.cardMissing'));
         return;
@@ -691,6 +824,13 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
       setTagInput('');
       setCardMenu(null);
       setDraft({ ...kanbanEditorDraft(card), id: card.id });
+    };
+    if (kanbanBoardSnapshots.has(projectId)) {
+      openCard(kanbanCardById(kanbanBoardSnapshot(projectId), id));
+      return () => { cancelled = true; };
+    }
+    fetchKanbanBoard(projectId).then(next => {
+      openCard(kanbanCardById(next, id));
     }).catch(err => { if (!cancelled) setStatus(err.message); });
     return () => { cancelled = true; };
   }, [cardRequest, projectId, setStatus]);
@@ -732,10 +872,15 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
   const saveDraft = async () => {
     if (!draft || !projectId) return;
     const payload = { title: draft.title, body: draft.body, tags: kanbanAddTag(draft.tags, tagInput), status: draft.status };
-    if (draft.id) await kanbanJson(`/kanban/cards/${draft.id}`, { method: 'PATCH', body: JSON.stringify(payload) });
-    else await kanbanJson(`/kanban/projects/${projectId}/cards`, { method: 'POST', body: JSON.stringify(payload) });
+    const saved = draft.id
+      ? await kanbanJson(`/kanban/cards/${draft.id}`, { method: 'PATCH', body: JSON.stringify(payload) })
+      : await kanbanJson(`/kanban/projects/${projectId}/cards`, { method: 'POST', body: JSON.stringify(payload) });
+    if (saved?.id) {
+      const previous = kanbanCardById(kanbanBoardSnapshot(projectId), saved.id);
+      const card = { ...previous, ...saved, id: saved.id, title: draft.title, body: draft.body, tags: payload.tags, status: draft.status } as KanbanCard;
+      applyKanbanBoardEvent(JSON.stringify({ kind: 'board', project_id: projectId, cards: [card], removed_ids: [], columns: {} }));
+    }
     setDraft(null);
-    await loadBoard(projectId);
     await loadKanbanProjects(projectId);
     bumpKanbanHistory();
   };
@@ -744,9 +889,9 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
     setCardMenu(null);
     if (!await requestConfirm(t('kanban.delete'), t('kanban.deleteConfirm'), true)) return;
     await kanbanJson(`/kanban/cards/${id}`, { method: 'DELETE' });
+    applyKanbanBoardEvent(JSON.stringify({ kind: 'board', project_id: projectId, cards: [], removed_ids: [id], columns: {} }));
     if (draft?.id === id) setDraft(null);
     if (projectId) {
-      await loadBoard(projectId);
       await loadKanbanProjects(projectId);
       bumpKanbanHistory();
     }

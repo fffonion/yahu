@@ -18,7 +18,7 @@ import { sessionDisplayTitle, sessionHeaderTimes } from './sessionTime';
 import { latestSessionPreviewFromMessages, sessionPreviewForDisplay } from './sessionPreview';
 import { highlightSourceText } from './syntaxHighlight';
 import { buildHashRoute, getCurrentHashRoute, pushHashRoute, replaceHashRoute, type HashRoute } from './hashRoute';
-import { currentKanbanProjectId, KanbanHistoryAside, KanbanPanel, KanbanSidebar, useKanbanHistoryChrome } from './KanbanPanel';
+import { applyKanbanBoardEvent, bumpKanbanHistory, currentKanbanProjectId, KanbanHistoryAside, KanbanPanel, KanbanSidebar, refreshKanbanBoard, useKanbanHistoryChrome } from './KanbanPanel';
 import { notifyKanbanAlert } from './kanban';
 import { formatHexDump } from './hexViewer';
 import { areaPath, chartPoint, chartTooltipAlignment, chartTooltipLabel, chartTooltipPlacement, chartYAxisTicks, emptyTotals, finalizeTotals, fmtCompactAxisTick, fmtMoney, fmtPercent, fmtTokens, formatMetricValue, linePath, metricLabels, metricValue, modelChartBuckets, modelDailyMetricValues, modelHourlyMetricValues, modelPeriodTotals, periodSlice, periodSources, stackedAreaPath, usageModelLabel, type UsageDay, type UsageHour, type UsageInsights, type UsageMetric, type UsageModel, type UsageSource, type UsageTotals } from './insights';
@@ -995,11 +995,18 @@ export default function App() {
   useEffect(() => localStorage.setItem(KANBAN_NOTIFY_KEY, kanbanNotify ? '1' : '0'), [kanbanNotify]);
   useEffect(() => localStorage.setItem(SHOW_TASK_LIST_KEY, showTaskList ? '1' : '0'), [showTaskList]);
   useEffect(() => {
-    if (!kanbanNotify) return;
-    const ask = () => { if (typeof Notification !== 'undefined' && Notification.permission === 'default') void Notification.requestPermission(); };
-    window.addEventListener('pointerdown', ask, { once: true });
+    const ask = () => { if (kanbanNotify && typeof Notification !== 'undefined' && Notification.permission === 'default') void Notification.requestPermission(); };
+    if (kanbanNotify) window.addEventListener('pointerdown', ask, { once: true });
     const source = new EventSource('/kanban/events?project=');
-    source.addEventListener('alert', event => notifyKanbanAlert((event as MessageEvent).data));
+    source.addEventListener('board', event => {
+      const update = applyKanbanBoardEvent((event as MessageEvent).data);
+      if (!update) return;
+      if (update.refresh) update.projectIds.forEach(projectId => { void refreshKanbanBoard(projectId).catch(() => {}); });
+      bumpKanbanHistory();
+    });
+    source.addEventListener('alert', event => {
+      if (kanbanNotify) notifyKanbanAlert((event as MessageEvent).data);
+    });
     return () => { window.removeEventListener('pointerdown', ask); source.close(); };
   }, [kanbanNotify]);
   useEffect(() => localStorage.setItem(MOBILE_NAV_STORAGE_KEY, JSON.stringify(mobileNavModes)), [mobileNavModes]);
