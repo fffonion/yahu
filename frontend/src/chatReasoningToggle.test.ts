@@ -101,7 +101,9 @@ describe('chat reasoning display toggle', () => {
     const aligned = styles.lastIndexOf('.chat-main-panel .msg-row.assistant>.msg-content>.msg-reasoning{');
     expect(aligned).toBeGreaterThan(radius);
     expect(styles).toContain('.chat-main-panel .msg-row.assistant>.msg-content>.msg-reasoning{box-sizing:border-box;border:0;border-radius:var(--radius-md);background:transparent;padding:0;margin-top:2px}');
-    expect(styles).toContain('@media(min-width:761px){.chat-main-panel:not(.desktop-compact-chat) .msg-row.assistant>.msg-content>.msg-reasoning{width:calc(100% + 30px);margin-left:-15px;margin-right:-15px}}');
+    expect(styles).toContain('.chat-main-panel .msg-row.assistant>.msg-content>.msg-reasoning>.msg-reasoning-body{padding:8px 10px 10px}');
+    expect(styles).toContain('@media(min-width:761px){.chat-main-panel:not(.desktop-compact-chat) .turn-detail-group{box-sizing:border-box;width:calc(100% - 30px);margin-left:15px;margin-right:15px}}');
+    expect(styles).toContain('.chat-main-panel .turn-detail-body .msg-reasoning{border:0;background:transparent}');
     expect(styles).toContain('.chat-main-panel .msg-row.assistant>.msg-content>.msg-reasoning>summary{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;min-height:32px;padding:7px 12px;cursor:pointer;color:var(--muted);font-size:12px;font-weight:500;letter-spacing:0;text-transform:none;line-height:1.3;border:0;border-radius:var(--radius-md);background:color-mix(in srgb,var(--tool-surface) 78%,transparent)}');
     expect(styles).toContain('.chat-main-panel .msg-row.assistant>.msg-content>.msg-reasoning>summary>.reasoning-chevron{grid-column:2;grid-row:1;justify-self:end}');
     expect(styles).toContain('.chat-main-panel .msg-row.assistant>.msg-content>.msg-reasoning>summary>span:last-child{grid-column:1;grid-row:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}');
