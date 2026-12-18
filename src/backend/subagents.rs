@@ -120,18 +120,25 @@ struct CachedParentTodos {
 #[derive(Default, Deserialize)]
 struct SubagentWindowQuery {
     before: Option<f64>,
+    todos: Option<String>,
+}
+
+fn wants_subagent_todos(value: Option<&str>) -> bool {
+    value.map(|raw| raw != "0" && raw != "false").unwrap_or(true)
 }
 
 async fn subagent_websocket(
     State(state): State<Arc<AppState>>,
     AxumPath(session_id): AxumPath<String>,
+    Query(query): Query<SubagentWindowQuery>,
     headers: HeaderMap,
     ws: WebSocketUpgrade,
 ) -> Response<Body> {
     if !subagent_websocket_origin_allowed(&headers) {
         return StatusCode::FORBIDDEN.into_response();
     }
-    ws.on_upgrade(move |socket| stream_subagent_snapshots(socket, state, session_id))
+    let include_todos = wants_subagent_todos(query.todos.as_deref());
+    ws.on_upgrade(move |socket| stream_subagent_snapshots(socket, state, session_id, include_todos))
         .into_response()
 }
 
@@ -146,6 +153,7 @@ async fn subagent_snapshot(
     let Some(before) = query.before.filter(|value| value.is_finite() && *value > 0.0) else {
         return (StatusCode::BAD_REQUEST, "A finite positive before timestamp is required").into_response();
     };
+    let want_todos = wants_subagent_todos(query.todos.as_deref());
     let mut cache = HashMap::<String, CachedSubagentProjection>::new();
     let mut parent_todo_cache = CachedParentTodos::default();
     let mut error = None::<String>;
@@ -172,31 +180,33 @@ async fn subagent_snapshot(
             None
         }
     };
-    if let Some(goal) = goal.as_mut() {
-        let goal_session_id = goal.source_session_id.clone();
-        let goal_created_at = goal.created_at;
-        match timeout(
-            SUBAGENT_POLL_TIMEOUT,
-            fetch_parent_session_todos(
-                &state,
-                &goal_session_id,
-                goal_created_at,
-                &mut parent_todo_cache,
-            ),
-        )
-        .await
-        {
-            Ok(Ok(todos)) => goal.todos = todos,
-            Ok(Err(err)) => {
-                error = append_subagent_error(error, format!("failed to load main-session todos: {err}"));
-            }
-            Err(_) => {
-                error = append_subagent_error(error, "main-session todo snapshot timed out".to_string());
+    if want_todos {
+        if let Some(goal) = goal.as_mut() {
+            let goal_session_id = goal.source_session_id.clone();
+            let goal_created_at = goal.created_at;
+            match timeout(
+                SUBAGENT_POLL_TIMEOUT,
+                fetch_parent_session_todos(
+                    &state,
+                    &goal_session_id,
+                    goal_created_at,
+                    &mut parent_todo_cache,
+                ),
+            )
+            .await
+            {
+                Ok(Ok(todos)) => goal.todos = todos,
+                Ok(Err(err)) => {
+                    error = append_subagent_error(error, format!("failed to load main-session todos: {err}"));
+                }
+                Err(_) => {
+                    error = append_subagent_error(error, "main-session todo snapshot timed out".to_string());
+                }
             }
         }
     }
     let mut session_todos = Vec::new();
-    if goal.is_none() {
+    if want_todos && goal.is_none() {
         match timeout(
             SUBAGENT_POLL_TIMEOUT,
             fetch_parent_session_todos(&state, &session_id, 0.0, &mut parent_todo_cache),
@@ -279,10 +289,42 @@ fn subagent_poll_delay(
     }
 }
 
+struct TodoWatcherGuard {
+    state: Arc<AppState>,
+    session_id: String,
+}
+
+impl Drop for TodoWatcherGuard {
+    fn drop(&mut self) {
+        let state = self.state.clone();
+        let session_id = self.session_id.clone();
+        tokio::spawn(async move {
+            let mut watchers = state.subagent_todo_watchers.write().await;
+            if let Some(count) = watchers.get_mut(&session_id) {
+                *count = count.saturating_sub(1);
+                if *count == 0 {
+                    watchers.remove(&session_id);
+                }
+            }
+        });
+    }
+}
+
 async fn subscribe_subagent_snapshots(
     state: Arc<AppState>,
     session_id: &str,
-) -> watch::Receiver<String> {
+    include_todos: bool,
+) -> (watch::Receiver<String>, Option<TodoWatcherGuard>) {
+    let guard = if include_todos {
+        let mut watchers = state.subagent_todo_watchers.write().await;
+        *watchers.entry(session_id.to_string()).or_insert(0) += 1;
+        Some(TodoWatcherGuard {
+            state: state.clone(),
+            session_id: session_id.to_string(),
+        })
+    } else {
+        None
+    };
     let (sender, receiver, created) = {
         let mut feeds = state.subagent_feeds.write().await;
         let (sender, created) = subagent_feed_sender(&mut feeds, session_id);
@@ -294,12 +336,12 @@ async fn subscribe_subagent_snapshots(
         let session_id = session_id.to_string();
         tokio::spawn(async move { run_subagent_feed(state, session_id, sender).await });
     }
-    receiver
+    (receiver, guard)
 }
 
-async fn stream_subagent_snapshots(socket: WebSocket, state: Arc<AppState>, session_id: String) {
+async fn stream_subagent_snapshots(socket: WebSocket, state: Arc<AppState>, session_id: String, include_todos: bool) {
     let (mut sender, mut receiver) = socket.split();
-    let mut snapshots = subscribe_subagent_snapshots(state, &session_id).await;
+    let (mut snapshots, _todo_guard) = subscribe_subagent_snapshots(state, &session_id, include_todos).await;
     let initial = snapshots.borrow_and_update().clone();
     if !initial.is_empty() && sender.send(Message::Text(initial.into())).await.is_err() {
         return;
@@ -364,6 +406,14 @@ async fn run_subagent_feed(
             next_poll = Instant::now() + SUBAGENT_POLL_INTERVAL;
             continue;
         };
+        let want_todos = state
+            .subagent_todo_watchers
+            .read()
+            .await
+            .get(&session_id)
+            .copied()
+            .unwrap_or(0)
+            > 0;
 
         let window_end = unix_now_seconds();
         let mut error = match timeout(
@@ -389,41 +439,43 @@ async fn run_subagent_feed(
                 });
             }
         }
-        if let Some(goal) = current_goal.as_mut() {
-            let goal_session_id = goal.source_session_id.clone();
-            let goal_created_at = goal.created_at;
-            match timeout(
-                SUBAGENT_POLL_TIMEOUT,
-                fetch_parent_session_todos(
-                    &state,
-                    &goal_session_id,
-                    goal_created_at,
-                    &mut parent_todo_cache,
-                ),
-            )
-            .await
-            {
-                Ok(Ok(todos)) => goal.todos = todos,
-                Ok(Err(err)) => {
-                    goal.todos = parent_todo_cache.todos.clone();
-                    let message = format!("failed to load main-session todos: {err}");
-                    error = Some(match error {
-                        Some(existing) => format!("{existing}; {message}"),
-                        None => message,
-                    });
-                }
-                Err(_) => {
-                    goal.todos = parent_todo_cache.todos.clone();
-                    let message = "main-session todo poll timed out".to_string();
-                    error = Some(match error {
-                        Some(existing) => format!("{existing}; {message}"),
-                        None => message,
-                    });
+        if want_todos {
+            if let Some(goal) = current_goal.as_mut() {
+                let goal_session_id = goal.source_session_id.clone();
+                let goal_created_at = goal.created_at;
+                match timeout(
+                    SUBAGENT_POLL_TIMEOUT,
+                    fetch_parent_session_todos(
+                        &state,
+                        &goal_session_id,
+                        goal_created_at,
+                        &mut parent_todo_cache,
+                    ),
+                )
+                .await
+                {
+                    Ok(Ok(todos)) => goal.todos = todos,
+                    Ok(Err(err)) => {
+                        goal.todos = parent_todo_cache.todos.clone();
+                        let message = format!("failed to load main-session todos: {err}");
+                        error = Some(match error {
+                            Some(existing) => format!("{existing}; {message}"),
+                            None => message,
+                        });
+                    }
+                    Err(_) => {
+                        goal.todos = parent_todo_cache.todos.clone();
+                        let message = "main-session todo poll timed out".to_string();
+                        error = Some(match error {
+                            Some(existing) => format!("{existing}; {message}"),
+                            None => message,
+                        });
+                    }
                 }
             }
         }
         let previous_todos = current_todos.clone();
-        if current_goal.is_none() {
+        if want_todos && current_goal.is_none() {
             match timeout(
                 SUBAGENT_POLL_TIMEOUT,
                 fetch_parent_session_todos(&state, &session_id, 0.0, &mut parent_todo_cache),

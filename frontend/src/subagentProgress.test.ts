@@ -29,12 +29,16 @@ import {
 describe('subagent progress websocket projection', () => {
   test('builds a same-origin websocket URL and percent-encodes the session id', () => {
     expect(subagentWebSocketUrl({ protocol: 'https:', host: 'yahu.example' }, 'session/with space')).toBe(
-      'wss://yahu.example/chat/subagents/session%2Fwith%20space/ws',
+      'wss://yahu.example/chat/subagents/session%2Fwith%20space/ws?todos=1',
     );
     expect(subagentWebSocketUrl({ protocol: 'http:', host: '127.0.0.1:9642' }, 's1')).toBe(
-      'ws://127.0.0.1:9642/chat/subagents/s1/ws',
+      'ws://127.0.0.1:9642/chat/subagents/s1/ws?todos=1',
     );
-    expect(subagentSnapshotUrl('session/with space', 123.5)).toBe('/chat/subagents/session%2Fwith%20space/snapshot?before=123.5');
+    expect(subagentWebSocketUrl({ protocol: 'http:', host: '127.0.0.1:9642' }, 's1', false)).toBe(
+      'ws://127.0.0.1:9642/chat/subagents/s1/ws?todos=0',
+    );
+    expect(subagentSnapshotUrl('session/with space', 123.5)).toBe('/chat/subagents/session%2Fwith%20space/snapshot?before=123.5&todos=1');
+    expect(subagentSnapshotUrl('session/with space', 123.5, false)).toBe('/chat/subagents/session%2Fwith%20space/snapshot?before=123.5&todos=0');
   });
 
   test('requests interruption through the same-origin Hermes proxy with an encoded child session id', async () => {

@@ -546,7 +546,7 @@
         let response = subagent_snapshot(
             State(state),
             AxumPath("parent-1".to_string()),
-            Query(SubagentWindowQuery { before: Some(1_000.0) }),
+            Query(SubagentWindowQuery { before: Some(1_000.0), todos: None }),
         )
         .await;
         assert_eq!(response.status(), StatusCode::OK);
@@ -556,6 +556,21 @@
         assert_eq!(payload["todos"][0]["id"], "plan-1");
         assert_eq!(payload["todos"][0]["content"], "Write the plan");
         assert_eq!(payload["todos"][0]["status"], "in_progress");
+    }
+
+    #[tokio::test]
+    async fn snapshot_todos_zero_skips_todo_queries() {
+        let (_temp, state) = todo_api_state().await;
+        let response = subagent_snapshot(
+            State(state),
+            AxumPath("parent-1".to_string()),
+            Query(SubagentWindowQuery { before: Some(1_000.0), todos: Some("0".to_string()) }),
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        let bytes = axum::body::to_bytes(response.into_body(), 1024 * 1024).await.unwrap();
+        let payload: Value = serde_json::from_slice(&bytes).unwrap();
+        assert!(payload.get("todos").is_none(), "todos=0 must not query or expose the task list");
     }
 
     #[tokio::test]
@@ -576,7 +591,7 @@
         let response = subagent_snapshot(
             State(state),
             AxumPath("parent-1".to_string()),
-            Query(SubagentWindowQuery { before: Some(1_000.0) }),
+            Query(SubagentWindowQuery { before: Some(1_000.0), todos: None }),
         )
         .await;
         assert_eq!(response.status(), StatusCode::OK);
@@ -1396,7 +1411,7 @@
             let response = subagent_snapshot(
                 State(Arc::new(test_app_state(format!("http://{addr}"), temp.path()))),
                 AxumPath("parent".to_string()),
-                Query(SubagentWindowQuery { before: Some(before) }),
+                Query(SubagentWindowQuery { before: Some(before), todos: None }),
             ).await;
             let body = axum::body::to_bytes(response.into_body(), 256 * 1024).await.unwrap();
             let payload: Value = serde_json::from_slice(&body).unwrap();

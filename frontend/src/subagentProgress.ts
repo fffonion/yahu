@@ -82,13 +82,13 @@ export function createSubagentSnapshotGuard() {
   };
 }
 
-export function subagentWebSocketUrl(location: WebSocketLocation, sessionId: string): string {
+export function subagentWebSocketUrl(location: WebSocketLocation, sessionId: string, includeTodos = true): string {
   const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${scheme}//${location.host}/chat/subagents/${encodeURIComponent(sessionId)}/ws`;
+  return `${scheme}//${location.host}/chat/subagents/${encodeURIComponent(sessionId)}/ws?todos=${includeTodos ? '1' : '0'}`;
 }
 
-export function subagentSnapshotUrl(sessionId: string, beforeTime: number): string {
-  return `/chat/subagents/${encodeURIComponent(sessionId)}/snapshot?before=${encodeURIComponent(String(beforeTime))}`;
+export function subagentSnapshotUrl(sessionId: string, beforeTime: number, includeTodos = true): string {
+  return `/chat/subagents/${encodeURIComponent(sessionId)}/snapshot?before=${encodeURIComponent(String(beforeTime))}&todos=${includeTodos ? '1' : '0'}`;
 }
 
 type SubagentInterruptFetch = (

@@ -14,8 +14,8 @@ describe('subagent progress UI', () => {
   test('uses one live websocket and cancellable historical snapshots for the visible time window', () => {
     expect(app()).toContain("import { SubagentProgressStack } from './SubagentProgressCard';");
     expect(app()).toContain('<SubagentProgressStack sessionId={props.activeSessionId} beforeTime={subagentBeforeTime}');
-    expect(card()).toContain('new WebSocket(subagentWebSocketUrl(window.location, sessionId))');
-    expect(card()).toContain('fetch(subagentSnapshotUrl(sessionId, beforeTime), { signal: controller.signal })');
+    expect(card()).toContain('new WebSocket(subagentWebSocketUrl(window.location, sessionId, showTaskList))');
+    expect(card()).toContain('fetch(subagentSnapshotUrl(sessionId, beforeTime, showTaskList), { signal: controller.signal })');
     expect(card()).toContain('return () => { requestGuard.stop(); controller.abort(); };');
     expect(card()).toContain('if (!requestGuard.isActive(controller.signal)) return;');
     expect(card()).toContain('const placeholder: SubagentProgressSnapshot = {');

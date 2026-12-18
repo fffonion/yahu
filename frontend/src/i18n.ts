@@ -404,6 +404,7 @@ const translations: Record<string, Record<string, string>> = {
   'settings.composerEnterMode': { en: 'Composer Enter key', 'zh-CN': '输入框回车键', 'zh-TW': '輸入框 Enter 鍵', ja: '入力欄のEnterキー' },
   'settings.codeWrap': { en: 'Automatic code wrapping', 'zh-CN': '代码自动折行', 'zh-TW': '程式碼自動折行', ja: 'コードの自動折り返し' },
   'settings.kanbanNotify': { en: 'Kanban browser notifications', 'zh-CN': '看板浏览器通知', 'zh-TW': '看板瀏覽器通知', ja: 'かんばんのブラウザ通知' },
+  'settings.showTaskList': { en: 'Show task list', 'zh-CN': '显示任务清单', 'zh-TW': '顯示任務清單', ja: 'タスク一覧を表示' },
   'settings.codeWrapOn': { en: 'On', 'zh-CN': '开启', 'zh-TW': '開啟', ja: 'オン' },
   'settings.codeWrapOff': { en: 'Off', 'zh-CN': '关闭', 'zh-TW': '關閉', ja: 'オフ' },
   'settings.mobileNav': { en: 'Mobile bottom menu', 'zh-CN': '手机版底部菜单', 'zh-TW': '行動版底部選單', ja: 'モバイル下部メニュー' },

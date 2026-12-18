@@ -47,6 +47,7 @@ type SubagentProgressCardProps = {
   showToolCalls: boolean;
   compact: boolean;
   showGoal?: boolean;
+  showTaskList?: boolean;
   standalone?: boolean;
   tone?: SubagentProgressTone;
   collapseToken?: number;
@@ -54,7 +55,7 @@ type SubagentProgressCardProps = {
   focusSessionId?: string;
 };
 
-export function SubagentProgressCard({ sessionId, beforeTime, showReasoning, showToolCalls, compact, showGoal = true, standalone = false, tone = 'latest', collapseToken, onSnapshotChange, focusSessionId }: SubagentProgressCardProps) {
+export function SubagentProgressCard({ sessionId, beforeTime, showReasoning, showToolCalls, compact, showGoal = true, showTaskList = true, standalone = false, tone = 'latest', collapseToken, onSnapshotChange, focusSessionId }: SubagentProgressCardProps) {
   const [snapshot, setSnapshot] = useState<SubagentProgressSnapshot | null>(null);
   const [projectionPending, setProjectionPending] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -148,7 +149,7 @@ export function SubagentProgressCard({ sessionId, beforeTime, showReasoning, sho
         setProjectionPending(true);
         setSnapshot((current) => current?.sessionId === sessionId ? current : placeholder);
       }
-      fetch(subagentSnapshotUrl(sessionId, beforeTime), { signal: controller.signal })
+      fetch(subagentSnapshotUrl(sessionId, beforeTime, showTaskList), { signal: controller.signal })
         .then((response) => {
           if (!response.ok) throw new Error(`subagent snapshot failed (${response.status})`);
           return response.json();
@@ -179,7 +180,7 @@ export function SubagentProgressCard({ sessionId, beforeTime, showReasoning, sho
 
     const connect = () => {
       if (stopped) return;
-      socket = new WebSocket(subagentWebSocketUrl(window.location, sessionId));
+      socket = new WebSocket(subagentWebSocketUrl(window.location, sessionId, showTaskList));
       socket.onopen = () => { reconnectDelay = 750; };
       socket.onmessage = (event) => {
         if (stopped) return;
@@ -206,7 +207,7 @@ export function SubagentProgressCard({ sessionId, beforeTime, showReasoning, sho
       window.clearTimeout(reconnectTimer);
       socket?.close();
     };
-  }, [beforeTime, publishSnapshot, sessionId]);
+  }, [beforeTime, publishSnapshot, sessionId, showTaskList]);
 
   const cachedSnapshot = useSessionCache ? readCachedSubagentSnapshot(sessionId) : null;
   const visibleSnapshot = snapshot?.sessionId === sessionId ? snapshot : cachedSnapshot;
@@ -281,7 +282,7 @@ export function SubagentProgressCard({ sessionId, beforeTime, showReasoning, sho
   </div>;
 }
 
-export function SubagentProgressStack({ sessionId, beforeTime, showReasoning, showToolCalls, compact, collapseToken, focusSessionId, showGoal = true }: { sessionId: string; beforeTime: number | null | undefined; showReasoning: boolean; showToolCalls: boolean; compact: boolean; collapseToken: number; focusSessionId?: string; showGoal?: boolean }) {
+export function SubagentProgressStack({ sessionId, beforeTime, showReasoning, showToolCalls, compact, collapseToken, focusSessionId, showGoal = true, showTaskList = true }: { sessionId: string; beforeTime: number | null | undefined; showReasoning: boolean; showToolCalls: boolean; compact: boolean; collapseToken: number; focusSessionId?: string; showGoal?: boolean; showTaskList?: boolean }) {
   const [latestSnapshot, setLatestSnapshot] = useState<SubagentProgressSnapshot | null>(null);
   const [latestReady, setLatestReady] = useState(false);
   const [nowSeconds, setNowSeconds] = useState(() => Date.now() / 1000);
@@ -306,10 +307,10 @@ export function SubagentProgressStack({ sessionId, beforeTime, showReasoning, sh
     return () => window.clearInterval(timer);
   }, [latestRunning, liveGoal]);
   return <div className="subagent-progress-stack">
-    {showGoal && goal && <SubagentGoalPanel goal={goal} nowSeconds={nowSeconds} collapseToken={collapseToken} />}
-    {showGoal && sessionTodos.length > 0 && <SubagentPlanPanel todos={sessionTodos} collapseToken={collapseToken} />}
-    {showCursorBar && <SubagentProgressCard sessionId={sessionId} beforeTime={beforeTime} showReasoning={showReasoning} showToolCalls={showToolCalls} compact={compact} showGoal={false} standalone tone="cursor" collapseToken={collapseToken} />}
-    <SubagentProgressCard sessionId={sessionId} beforeTime={undefined} showReasoning={showReasoning} showToolCalls={showToolCalls} compact={compact} showGoal={false} standalone tone="latest" collapseToken={collapseToken} onSnapshotChange={handleLatestSnapshot} focusSessionId={focusSessionId} />
+    {showGoal && showTaskList && goal && <SubagentGoalPanel goal={goal} nowSeconds={nowSeconds} collapseToken={collapseToken} />}
+    {showGoal && showTaskList && sessionTodos.length > 0 && <SubagentPlanPanel todos={sessionTodos} collapseToken={collapseToken} />}
+    {showCursorBar && <SubagentProgressCard sessionId={sessionId} beforeTime={beforeTime} showReasoning={showReasoning} showToolCalls={showToolCalls} compact={compact} showGoal={false} showTaskList={showTaskList} standalone tone="cursor" collapseToken={collapseToken} />}
+    <SubagentProgressCard sessionId={sessionId} beforeTime={undefined} showReasoning={showReasoning} showToolCalls={showToolCalls} compact={compact} showGoal={false} showTaskList={showTaskList} standalone tone="latest" collapseToken={collapseToken} onSnapshotChange={handleLatestSnapshot} focusSessionId={focusSessionId} />
   </div>;
 }
 
