@@ -251,6 +251,18 @@ export function kanbanHistoryHourStart(time: number) {
   return Math.floor(time / 3600) * 3600;
 }
 
+export function kanbanHistoryAgo(createdAt: number, now = Date.now() / 1000) {
+  const elapsed = Math.max(0, Math.floor(now - createdAt));
+  const minutes = Math.floor(elapsed / 60);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+  const hourPart = hours % 24;
+  const minutePart = minutes % 60;
+  if (days > 0) return hourPart > 0 ? `${days}d ${hourPart}h ago` : `${days}d ago`;
+  if (hours > 0) return minutePart > 0 ? `${hours}h ${minutePart}m ago` : `${hours}h ago`;
+  return `${minutes}m ago`;
+}
+
 export function kanbanHistoryHourAt(oldest: number, newest: number, ratio: number) {
   const start = kanbanHistoryHourStart(Math.min(oldest, newest));
   const end = kanbanHistoryHourStart(Math.max(oldest, newest));

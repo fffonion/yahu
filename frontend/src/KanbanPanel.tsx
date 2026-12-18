@@ -30,6 +30,7 @@ import {
   kanbanHistoryHourAt,
   kanbanHistoryHourLabels,
   kanbanHistoryHourStart,
+  kanbanHistoryAgo,
   kanbanHistoryHourStep,
   kanbanHistoryItemTop,
   kanbanHistoryVisibleIndex,
@@ -88,10 +89,6 @@ type KanbanHistoryEvent = {
   seq: number;
   source?: string;
 };
-
-function kanbanHistoryClock(createdAt: number) {
-  return new Date(createdAt * 1000).toLocaleString(undefined, { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
-}
 
 const HISTORY_COLLAPSED_KEY = 'kanbanHistoryCollapsed';
 const HISTORY_WIDTH_KEY = 'kanbanHistoryWidth';
@@ -192,6 +189,7 @@ export function KanbanHistoryAside() {
   const [hasNewer, setHasNewer] = useState(false);
   const [anchor, setAnchor] = useState<number | null>(null);
   const [tip, setTip] = useState(false);
+  const [now, setNow] = useState(() => Date.now() / 1000);
   const [railHeight, setRailHeight] = useState(0);
   const loading = useRef(false);
   const stick = useRef(true);
@@ -201,6 +199,17 @@ export function KanbanHistoryAside() {
   const listRef = useRef<HTMLDivElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
   const resizeRef = useRef<{ pointerId: number; right: number } | null>(null);
+
+  useEffect(() => {
+    const tick = () => setNow(Date.now() / 1000);
+    const timer = window.setInterval(tick, 60_000);
+    const onVisible = () => { if (document.visibilityState === 'visible') tick(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
 
   const applyPage = (body: { events?: KanbanHistoryEvent[]; oldest?: number | null; newest?: number | null; has_older?: boolean; has_newer?: boolean }, mode: 'replace' | 'older' | 'newer') => {
     const page = body.events || [];
@@ -401,7 +410,7 @@ export function KanbanHistoryAside() {
             <span className="kanban-dot" data-status={item.status} />
             <div className="kanban-history-copy">
               <div className="kanban-history-title"><span>{item.title}</span>{kanbanHistoryShowsAgent(item.source) ? <em className="kanban-history-agent">Agent</em> : null}</div>
-              <time className="kanban-history-time" dateTime={new Date(item.created_at * 1000).toISOString()}>{kanbanHistoryClock(item.created_at)}</time>
+              <time className="kanban-history-time" dateTime={new Date(item.created_at * 1000).toISOString()}>{kanbanHistoryAgo(item.created_at, now)}</time>
             </div>
           </button>)}
           <div className="kanban-history-pad" />

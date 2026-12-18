@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { applyKanbanDrop, kanbanAddTag, kanbanBoardTags, kanbanCardById, kanbanCardFace, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanHistoryHourAt, kanbanHistoryHourIndex, kanbanHistoryHourLabels, kanbanHistoryHourStart, kanbanHistoryHourStep, kanbanHistoryItemTop, kanbanHistoryRailRatio, kanbanHistoryRatio, kanbanHistoryShowsAgent, kanbanHistoryTicks, kanbanHistoryTimeAt, kanbanHistoryVisibleIndex, kanbanHistoryWidthFromKey, kanbanHistoryWidthFromPointer, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, readKanbanHistoryWidth, readKanbanSheetWidth, type KanbanColumns } from './kanban';
+import { applyKanbanDrop, kanbanAddTag, kanbanBoardTags, kanbanCardById, kanbanCardFace, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanHistoryHourAt, kanbanHistoryHourIndex, kanbanHistoryHourLabels, kanbanHistoryHourStart, kanbanHistoryAgo, kanbanHistoryHourStep, kanbanHistoryItemTop, kanbanHistoryRailRatio, kanbanHistoryRatio, kanbanHistoryShowsAgent, kanbanHistoryTicks, kanbanHistoryTimeAt, kanbanHistoryVisibleIndex, kanbanHistoryWidthFromKey, kanbanHistoryWidthFromPointer, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, readKanbanHistoryWidth, readKanbanSheetWidth, type KanbanColumns } from './kanban';
 
 describe('kanban board', () => {
   test('labels escalated without the misspelling', () => {
@@ -189,11 +189,18 @@ describe('kanban board', () => {
     expect(kanbanHistoryVisibleIndex([{ top: 0, height: 40 }, { top: 40, height: 40 }], 0)).toBe(0);
     expect(kanbanHistoryVisibleIndex([{ top: 0, height: 40 }, { top: 40, height: 40 }], 40)).toBe(1);
     expect(kanbanHistoryItemTop(280, 50, 700)).toBe(930);
+    expect(kanbanHistoryAgo(1_700_000_000, 1_700_000_060)).toBe('1m ago');
+    expect(kanbanHistoryAgo(1_700_000_000, 1_700_000_000 + 83 * 60)).toBe('1h 23m ago');
+    expect(kanbanHistoryAgo(1_700_000_000, 1_700_000_000 + (24 + 23) * 3600)).toBe('1d 23h ago');
+    expect(kanbanHistoryAgo(1_700_000_000, 1_700_000_030)).toBe('0m ago');
+    expect(kanbanHistoryAgo(1_700_000_000, 1_700_000_000 + 2 * 3600)).toBe('2h ago');
+    expect(kanbanHistoryAgo(1_700_000_000, 1_700_000_000 + 3 * 86400 + 40 * 60)).toBe('3d ago');
     expect(kanbanHistoryHourIndex([newest, base + 4 * 3600 + 20, base + 3600], base + 4 * 3600)).toBe(1);
     expect(kanbanHistoryHourIndex([newest], base)).toBe(-1);
     const panel = readFileSync(new URL('./KanbanPanel.tsx', import.meta.url), 'utf8');
     const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
-    expect(panel).toContain('kanban-history-pad');
+    expect(panel).toContain('kanbanHistoryAgo(item.created_at, now)');
+    expect(styles).toContain('.kanban-history-item{display:grid;grid-template-columns:14px minmax(0,1fr);gap:8px;align-items:start;width:100%;padding:14px 4px;');
     expect(styles).toContain('.kanban-history-pad{height:calc(100% - 72px)}');
     expect(panel).toContain('kanbanHistoryHourAt');
     expect(panel).toContain('kanban-history-tip');
