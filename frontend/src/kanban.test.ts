@@ -163,8 +163,10 @@ describe('kanban board', () => {
     expect(kanbanCardById({ done: [{ id: 'YRX-2', title: 'Done', body: '', tags: [], status: 'done' }] }, 'YRX-1')).toBeNull();
     expect(styles).toContain('.kanban-history-title>span{min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-clamp:2;overflow:hidden;white-space:normal}');
     expect(styles).not.toContain('.kanban-history-title>span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}');
+    expect(styles).toContain('.kanban-board{display:grid;grid-template-columns:repeat(6,280px);');
+    expect(styles).not.toContain('grid-template-columns:repeat(6,minmax(180px,1fr))');
     expect(styles).toContain('.kanban-board{grid-template-columns:1fr;grid-auto-rows:max-content;align-items:start;');
-    expect(styles).toContain('.kanban-column{min-height:0;height:auto;overflow:hidden}.kanban-card{touch-action:pan-y}');
+    expect(styles).toContain('.kanban-column{min-width:0;min-height:0;height:auto;overflow:hidden}.kanban-card{touch-action:pan-y}');
     expect(panel).toContain('if (!kanbanPointerDrags(event.pointerType)) return;');
     expect(panel).toContain('onClick={() => requestKanbanCard(item.card_id)}');
     expect(panel).toContain('kanbanCardById');
