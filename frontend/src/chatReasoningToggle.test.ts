@@ -95,6 +95,19 @@ describe('chat reasoning display toggle', () => {
     expect(source).toContain('className="msg-sender-name"');
   });
 
+  test('assistant reasoning fold matches the turn detail bar and indent', () => {
+    const styles = css();
+    const radius = styles.lastIndexOf('.msg-reasoning{border-radius:var(--radius-sm)}');
+    const aligned = styles.lastIndexOf('.chat-main-panel .msg-row.assistant>.msg-content>.msg-reasoning{');
+    expect(aligned).toBeGreaterThan(radius);
+    expect(styles).toContain('.chat-main-panel .msg-row.assistant>.msg-content>.msg-reasoning{box-sizing:border-box;border:0;border-radius:var(--radius-md);background:transparent;padding:0;margin-top:2px}');
+    expect(styles).toContain('@media(min-width:761px){.chat-main-panel:not(.desktop-compact-chat) .msg-row.assistant>.msg-content>.msg-reasoning{width:calc(100% + 30px);margin-left:-15px;margin-right:-15px}}');
+    expect(styles).toContain('.chat-main-panel .msg-row.assistant>.msg-content>.msg-reasoning>summary{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:10px;min-height:32px;padding:7px 12px;cursor:pointer;color:var(--muted);font-size:12px;font-weight:500;letter-spacing:0;text-transform:none;line-height:1.3;border:0;border-radius:var(--radius-md);background:color-mix(in srgb,var(--tool-surface) 78%,transparent)}');
+    expect(styles).toContain('.chat-main-panel .msg-row.assistant>.msg-content>.msg-reasoning>summary>.reasoning-chevron{grid-column:2;grid-row:1;justify-self:end}');
+    expect(styles).toContain('.chat-main-panel .msg-row.assistant>.msg-content>.msg-reasoning>summary>span:last-child{grid-column:1;grid-row:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500}');
+    expect(styles).toContain('.chat-main-panel .msg-row.assistant>.msg-content>.msg-reasoning[open]>summary{color:var(--info);background:color-mix(in srgb,var(--info) 10%,var(--tool-surface));border-radius:var(--radius-md) var(--radius-md) 0 0}');
+  });
+
   test('reasoning frame uses the small interface radius', () => {
     const styles = css();
     const originalRadius = styles.lastIndexOf('.msg-reasoning{margin-top:10px;');
