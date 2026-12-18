@@ -2372,3 +2372,79 @@
         let invalid = resolve_kanban_delegation(State(state), AxumPath("bad id".into())).await;
         assert_eq!(invalid.status(), StatusCode::BAD_REQUEST);
     }
+
+    #[tokio::test]
+    async fn kanban_delegation_resolves_a_runtime_id_from_the_spawn_message() {
+        async fn api_session(AxumPath(session_id): AxumPath<String>) -> Response<Body> {
+            let session = match session_id.as_str() {
+                "only" => serde_json::json!({"id": "only", "source": "subagent", "parent_session_id": "main", "ended_at": null}),
+                "batch-a" => serde_json::json!({"id": "batch-a", "source": "subagent", "parent_session_id": "main", "ended_at": 1.0}),
+                "batch-b" => serde_json::json!({"id": "batch-b", "source": "subagent", "parent_session_id": "main", "ended_at": 2.0}),
+                "writer" => serde_json::json!({"id": "writer", "source": "subagent", "parent_session_id": "main", "ended_at": 3.0}),
+                "main" => serde_json::json!({"id": "main", "source": "telegram", "parent_session_id": null, "ended_at": 20.0}),
+                _ => return json_error(StatusCode::NOT_FOUND, "session not found"),
+            };
+            Json(serde_json::json!({"object": "hermes.session", "session": session})).into_response()
+        }
+        let app = Router::new().route("/api/sessions/{session_id}", get(api_session));
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let temp = tempfile::tempdir().unwrap();
+        let conn = rusqlite::Connection::open(temp.path().join("state.db")).unwrap();
+        conn.execute_batch(
+            r#"CREATE TABLE sessions (
+                id TEXT PRIMARY KEY,
+                source TEXT,
+                parent_session_id TEXT,
+                started_at REAL
+            );
+            CREATE INDEX idx_sessions_parent ON sessions(parent_session_id);
+            CREATE TABLE messages (
+                id INTEGER PRIMARY KEY,
+                session_id TEXT,
+                content TEXT,
+                tool_name TEXT,
+                timestamp REAL
+            );
+            CREATE VIRTUAL TABLE messages_fts USING fts5(content, tool_name, tool_calls);
+            INSERT INTO sessions (id, source, parent_session_id, started_at) VALUES
+                ('main', 'telegram', '', 90),
+                ('only', 'subagent', 'main', 100),
+                ('batch-a', 'subagent', 'main', 200),
+                ('batch-b', 'subagent', 'main', 200.4),
+                ('later', 'subagent', 'main', 400),
+                ('writer', 'subagent', 'main', 300);
+            INSERT INTO messages (id, session_id, content, tool_name, timestamp) VALUES
+                (1, 'main', '{"subagent_ids":["sa-0-only"]}', 'delegate_task', 100.2),
+                (2, 'main', '{"subagent_ids":["sa-0-batch","sa-1-batch"]}', 'delegate_task', 200.1),
+                (3, 'writer', 'wrote sa-9-writer', 'kanban_edit', 300);
+            INSERT INTO messages_fts(rowid, content, tool_name, tool_calls) VALUES
+                (1, '{"subagent_ids":["sa-0-only"]}', 'delegate_task', ''),
+                (2, '{"subagent_ids":["sa-0-batch","sa-1-batch"]}', 'delegate_task', ''),
+                (3, 'wrote sa-9-writer', 'kanban_edit', '');"#,
+        )
+        .unwrap();
+        let state = Arc::new(test_app_state(format!("http://{addr}"), temp.path()));
+        let only = kanban_response_json(
+            resolve_kanban_delegation(State(state.clone()), AxumPath("sa-0-only".into())).await,
+        )
+        .await;
+        assert_eq!(only["session_id"], "main");
+        assert_eq!(only["subagent_session_id"], "only");
+        assert_eq!(only["subagent_running"], true);
+        let second = kanban_response_json(
+            resolve_kanban_delegation(State(state.clone()), AxumPath("sa-1-batch".into())).await,
+        )
+        .await;
+        assert_eq!(second["session_id"], "main");
+        assert_eq!(second["subagent_session_id"], "batch-b");
+        assert_eq!(second["subagent_running"], false);
+        let mentioned = kanban_response_json(
+            resolve_kanban_delegation(State(state), AxumPath("sa-9-writer".into())).await,
+        )
+        .await;
+        assert_eq!(mentioned["session_id"], "main");
+        assert_eq!(mentioned["subagent_session_id"], "writer");
+        assert_eq!(mentioned["subagent_running"], false);
+    }

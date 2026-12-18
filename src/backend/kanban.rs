@@ -1245,6 +1245,18 @@ async fn kanban_resolve_delegation(state: &AppState, raw: &str) -> Result<serde_
     if let Some(link) = kanban_link_from_api(state, &token).await? {
         return Ok(link);
     }
+    if kanban_runtime_token(&token)
+        && let Some(spawn) = kanban_runtime_spawn(state, &token).await?
+    {
+        if !spawn.child.is_empty()
+            && let Some(link) = kanban_link_from_api(state, &spawn.child).await?
+        {
+            return Ok(link);
+        }
+        if let Some(link) = kanban_link_from_api(state, &spawn.parent).await? {
+            return Ok(link);
+        }
+    }
     if token.starts_with("deleg_")
         && let Some(row) = kanban_delegation_record(state, &token).await?
         && let Some(link) = kanban_link_from_delegation_record(state, &row).await?
@@ -1318,6 +1330,213 @@ async fn kanban_api_session(state: &AppState, session_id: &str) -> Result<Option
     let source = session.get("source").and_then(|value| value.as_str()).unwrap_or("").trim().to_string();
     let ended_at = session.get("ended_at").and_then(|value| value.as_f64()).filter(|value| *value > 0.0);
     Ok(Some(KanbanApiSession { id, parent, source, ended_at }))
+}
+
+struct KanbanRuntimeSpawn {
+    parent: String,
+    child: String,
+}
+
+fn kanban_runtime_token(token: &str) -> bool {
+    token.starts_with("sa-") || token.starts_with("deleg_")
+}
+
+async fn kanban_runtime_spawn(state: &AppState, token: &str) -> Result<Option<KanbanRuntimeSpawn>, String> {
+    let home = state.hermes_home.clone();
+    let token = token.to_string();
+    tokio::task::spawn_blocking(move || kanban_runtime_spawn_blocking(&home, &token))
+        .await
+        .unwrap_or_else(|_| Err("kanban task failed".to_string()))
+}
+
+fn kanban_runtime_spawn_blocking(home: &Path, token: &str) -> Result<Option<KanbanRuntimeSpawn>, String> {
+    if token.contains('"') {
+        return Ok(None);
+    }
+    let db_path = home.join("state.db");
+    if !db_path.exists() {
+        return Ok(None);
+    }
+    let conn = rusqlite::Connection::open_with_flags(&db_path, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|err| err.to_string())?;
+    conn.busy_timeout(Duration::from_secs(2)).map_err(|err| err.to_string())?;
+    let fts = conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'messages_fts'",
+            [],
+            |_| Ok(()),
+        )
+        .optional()
+        .map_err(|err| err.to_string())?;
+    let indexed = conn
+        .query_row(
+            "SELECT 1 FROM sqlite_master WHERE type = 'index' AND name = 'idx_sessions_parent'",
+            [],
+            |_| Ok(()),
+        )
+        .optional()
+        .map_err(|err| err.to_string())?;
+    if fts.is_none()
+        || indexed.is_none()
+        || !sqlite_table_has_columns(&conn, "messages", &["session_id", "content", "tool_name", "timestamp"])
+            .map_err(|err| err.to_string())?
+        || !sqlite_table_has_columns(&conn, "sessions", &["id", "source", "parent_session_id", "started_at"])
+            .map_err(|err| err.to_string())?
+    {
+        return Ok(None);
+    }
+    let mut stmt = conn
+        .prepare(
+            "SELECT m.session_id, m.timestamp, m.content
+             FROM messages_fts f
+             JOIN messages m ON m.rowid = f.rowid
+             WHERE messages_fts MATCH ?1 AND m.tool_name = 'delegate_task'
+             ORDER BY m.timestamp ASC
+             LIMIT 8",
+        )
+        .map_err(|err| err.to_string())?;
+    let rows = stmt
+        .query_map([format!("\"{token}\"")], |row| {
+            Ok((
+                row.get::<_, Option<String>>(0)?,
+                row.get::<_, Option<f64>>(1)?,
+                row.get::<_, Option<String>>(2)?,
+            ))
+        })
+        .map_err(|err| err.to_string())?;
+    let mut spawn: Option<(String, f64, usize, usize)> = None;
+    for row in rows {
+        let (session_id, timestamp, content) = row.map_err(|err| err.to_string())?;
+        let Some(session_id) = session_id.filter(|value| !value.is_empty()) else {
+            continue;
+        };
+        let Some(timestamp) = timestamp else {
+            continue;
+        };
+        let Some((index, count)) = kanban_spawn_index(content.as_deref().unwrap_or(""), token) else {
+            continue;
+        };
+        if spawn.as_ref().is_none_or(|(_, at, _, _)| timestamp < *at) {
+            spawn = Some((session_id, timestamp, index, count));
+        }
+    }
+    let Some((parent, at, index, count)) = spawn else {
+        return kanban_runtime_mention(&conn, token);
+    };
+    let mut kids = conn
+        .prepare(
+            "SELECT id, started_at
+             FROM sessions INDEXED BY idx_sessions_parent
+             WHERE parent_session_id = ?1
+               AND source = 'subagent'
+               AND started_at BETWEEN ?2 AND ?3
+             ORDER BY started_at ASC",
+        )
+        .map_err(|err| err.to_string())?;
+    let kids = kids
+        .query_map(rusqlite::params![parent, at - 5.0, at + 5.0], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, f64>(1)?))
+        })
+        .map_err(|err| err.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| err.to_string())?;
+    let found = KanbanRuntimeSpawn {
+        parent,
+        child: kanban_pick_spawn_child(&kids, at, index, count),
+    };
+    if !found.child.is_empty() {
+        return Ok(Some(found));
+    }
+    kanban_runtime_mention(&conn, token).map(|mention| mention.or(Some(found)))
+}
+
+fn kanban_runtime_mention(
+    conn: &rusqlite::Connection,
+    token: &str,
+) -> Result<Option<KanbanRuntimeSpawn>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT DISTINCT m.session_id
+             FROM messages_fts f
+             JOIN messages m ON m.rowid = f.rowid
+             WHERE messages_fts MATCH ?1
+             LIMIT 40",
+        )
+        .map_err(|err| err.to_string())?;
+    let ids = stmt
+        .query_map([format!("\"{token}\"")], |row| row.get::<_, String>(0))
+        .map_err(|err| err.to_string())?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|err| err.to_string())?;
+    let mut children = Vec::new();
+    let mut roots = Vec::new();
+    for id in ids {
+        let row = conn
+            .query_row(
+                "SELECT source, parent_session_id FROM sessions WHERE id = ?1",
+                [&id],
+                |row| Ok((row.get::<_, Option<String>>(0)?, row.get::<_, Option<String>>(1)?)),
+            )
+            .optional()
+            .map_err(|err| err.to_string())?;
+        let Some((source, parent)) = row else {
+            continue;
+        };
+        if source.as_deref() == Some("subagent") {
+            if let Some(parent) = parent.filter(|value| !value.is_empty())
+                && !children.iter().any(|(child, _)| child == &id)
+            {
+                children.push((id, parent));
+            }
+        } else if !roots.contains(&id) {
+            roots.push(id);
+        }
+    }
+    if children.len() == 1 {
+        let (child, parent) = children.remove(0);
+        return Ok(Some(KanbanRuntimeSpawn { parent, child }));
+    }
+    if children.is_empty() && roots.len() == 1 {
+        return Ok(Some(KanbanRuntimeSpawn {
+            parent: roots.remove(0),
+            child: String::new(),
+        }));
+    }
+    Ok(None)
+}
+
+fn kanban_spawn_index(content: &str, token: &str) -> Option<(usize, usize)> {
+    let value: serde_json::Value = serde_json::from_str(content).ok()?;
+    let ids = value.get("subagent_ids").and_then(|item| item.as_array());
+    if let Some(ids) = ids
+        && let Some(index) = ids.iter().position(|item| item.as_str() == Some(token))
+    {
+        return Some((index, ids.len()));
+    }
+    if value.get("delegation_id").and_then(|item| item.as_str()) == Some(token) {
+        return Some((0, ids.map(|items| items.len()).unwrap_or(1).max(1)));
+    }
+    None
+}
+
+fn kanban_pick_spawn_child(kids: &[(String, f64)], at: f64, index: usize, count: usize) -> String {
+    if kids.len() == 1 {
+        return kids[0].0.clone();
+    }
+    if count == kids.len() && index < kids.len() {
+        return kids[index].0.clone();
+    }
+    let mut ranked: Vec<_> = kids.iter().collect();
+    ranked.sort_by(|left, right| {
+        (left.1 - at)
+            .abs()
+            .partial_cmp(&(right.1 - at).abs())
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    if ranked.len() >= 2 && (ranked[1].1 - at).abs() - (ranked[0].1 - at).abs() < 1.0 {
+        return String::new();
+    }
+    ranked.first().map(|kid| kid.0.clone()).unwrap_or_default()
 }
 
 struct KanbanDelegationRecord {
