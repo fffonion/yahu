@@ -263,6 +263,40 @@ export function kanbanHistoryAgo(createdAt: number, now = Date.now() / 1000) {
   return `${minutes}m ago`;
 }
 
+export const KANBAN_HISTORY_WINDOW = 3 * 86400;
+
+export function kanbanHistoryNearestIndex(times: number[], time: number) {
+  if (times.length === 0 || !Number.isFinite(time)) return -1;
+  let best = 0;
+  let bestDelta = Math.abs(times[0] - time);
+  for (let index = 1; index < times.length; index += 1) {
+    const delta = Math.abs(times[index] - time);
+    if (delta < bestDelta) {
+      best = index;
+      bestDelta = delta;
+    }
+  }
+  return best;
+}
+
+export function kanbanHistoryScrollForTime(items: { time: number; top: number }[], time: number) {
+  const ordered = items.filter(item => Number.isFinite(item.time) && Number.isFinite(item.top)).sort((a, b) => b.time - a.time || a.top - b.top);
+  if (ordered.length === 0 || !Number.isFinite(time)) return 0;
+  if (time >= ordered[0].time) return ordered[0].top;
+  const last = ordered[ordered.length - 1];
+  if (time <= last.time) return last.top;
+  for (let index = 0; index < ordered.length - 1; index += 1) {
+    const newer = ordered[index];
+    const older = ordered[index + 1];
+    if (time <= newer.time && time >= older.time) {
+      const span = newer.time - older.time;
+      if (span <= 0) return newer.top;
+      return newer.top + ((newer.time - time) / span) * (older.top - newer.top);
+    }
+  }
+  return last.top;
+}
+
 export function kanbanHistoryHourAt(oldest: number, newest: number, ratio: number) {
   const start = kanbanHistoryHourStart(Math.min(oldest, newest));
   const end = kanbanHistoryHourStart(Math.max(oldest, newest));

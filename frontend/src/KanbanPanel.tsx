@@ -27,17 +27,19 @@ import {
   kanbanHistoryRailRatio,
   kanbanHistoryRatio,
   kanbanHistoryShowsAgent,
-  kanbanHistoryHourAt,
   kanbanHistoryHourLabels,
-  kanbanHistoryHourStart,
   kanbanHistoryAgo,
   kanbanHistoryHourStep,
   kanbanHistoryItemTop,
+  kanbanHistoryNearestIndex,
+  kanbanHistoryScrollForTime,
+  kanbanHistoryTimeAt,
   kanbanHistoryVisibleIndex,
   kanbanHistoryWidthFromKey,
   kanbanHistoryWidthFromPointer,
   KANBAN_HISTORY_WIDTH_MAX,
   KANBAN_HISTORY_WIDTH_MIN,
+  KANBAN_HISTORY_WINDOW,
   readKanbanHistoryWidth,
   kanbanRemoveTag,
   kanbanSelectedProject,
@@ -184,18 +186,17 @@ export function KanbanHistoryAside() {
   const { projectId } = useKanbanSelection();
   const chrome = useKanbanHistoryChrome();
   const [events, setEvents] = useState<KanbanHistoryEvent[]>([]);
-  const [range, setRange] = useState<{ oldest: number | null; newest: number | null }>({ oldest: null, newest: null });
   const [hasOlder, setHasOlder] = useState(false);
   const [hasNewer, setHasNewer] = useState(false);
   const [anchor, setAnchor] = useState<number | null>(null);
   const [tip, setTip] = useState(false);
+  const [tipAt, setTipAt] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now() / 1000);
   const [railHeight, setRailHeight] = useState(0);
   const loading = useRef(false);
   const stick = useRef(true);
   const scrubbingRef = useRef(false);
   const holdScroll = useRef(false);
-  const pendingHour = useRef<number | null>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const railRef = useRef<HTMLDivElement>(null);
   const resizeRef = useRef<{ pointerId: number; right: number } | null>(null);
@@ -211,16 +212,18 @@ export function KanbanHistoryAside() {
     };
   }, []);
 
-  const applyPage = (body: { events?: KanbanHistoryEvent[]; oldest?: number | null; newest?: number | null; has_older?: boolean; has_newer?: boolean }, mode: 'replace' | 'older' | 'newer') => {
-    const page = body.events || [];
-    setRange({ oldest: body.oldest ?? null, newest: body.newest ?? null });
+  const applyPage = (body: { events?: KanbanHistoryEvent[]; has_older?: boolean; has_newer?: boolean }, mode: 'replace' | 'older' | 'newer') => {
+    const cutoff = Date.now() / 1000 - KANBAN_HISTORY_WINDOW;
+    const raw = body.events || [];
+    const page = raw.filter(item => item.created_at >= cutoff);
     setEvents(current => {
       const seen = new Set((mode === 'replace' ? [] : current).map(item => item.id));
       const extra = page.filter(item => !seen.has(item.id));
       const next = mode === 'replace' ? page : mode === 'older' ? [...current, ...extra] : [...extra, ...current];
-      return [...next].sort((a, b) => b.seq - a.seq);
+      return next.filter(item => item.created_at >= cutoff).sort((a, b) => b.seq - a.seq);
     });
-    if (mode !== 'newer') setHasOlder(Boolean(body.has_older));
+    const crossed = raw.some(item => item.created_at < cutoff);
+    if (mode !== 'newer') setHasOlder(!crossed && Boolean(body.has_older));
     if (mode !== 'older') setHasNewer(Boolean(body.has_newer));
   };
 
@@ -236,18 +239,52 @@ export function KanbanHistoryAside() {
   };
 
   useEffect(() => {
+    if (!projectId) return;
+    let cancelled = false;
     stick.current = true;
     setAnchor(null);
-    pendingHour.current = null;
+    setTipAt(null);
     setEvents([]);
-    void load('?limit=40', 'replace');
+    setHasOlder(false);
+    setHasNewer(false);
+    const run = async () => {
+      const cutoff = Date.now() / 1000 - KANBAN_HISTORY_WINDOW;
+      let before: number | null = null;
+      let mode: 'replace' | 'older' = 'replace';
+      for (let page = 0; page < 30 && !cancelled; page += 1) {
+        loading.current = true;
+        try {
+          const query = before == null ? '?limit=100' : `?before_seq=${before}&limit=100`;
+          const body = await kanbanJson(`/kanban/projects/${encodeURIComponent(projectId)}/history${query}`) as { events?: KanbanHistoryEvent[]; has_older?: boolean; has_newer?: boolean };
+          if (cancelled) return;
+          const raw = body.events || [];
+          applyPage(body, mode);
+          const oldestPage = raw[raw.length - 1];
+          const crossed = raw.length === 0 || !oldestPage || raw.some(item => item.created_at < cutoff) || !body.has_older;
+          if (crossed) {
+            setHasOlder(false);
+            break;
+          }
+          before = oldestPage.seq;
+          mode = 'older';
+        } finally {
+          loading.current = false;
+        }
+      }
+      if (!cancelled) stick.current = true;
+    };
+    void run();
+    return () => {
+      cancelled = true;
+      loading.current = false;
+    };
   }, [projectId, chrome.revision]);
 
   useEffect(() => {
     if (chrome.collapsed || !projectId) return;
     const timer = window.setInterval(() => {
-      if (!stick.current || loading.current) return;
-      void load('?limit=40', 'replace');
+      if (!stick.current || loading.current || scrubbingRef.current) return;
+      void load('?limit=40', 'newer');
     }, 4000);
     return () => window.clearInterval(timer);
   }, [chrome.collapsed, projectId, chrome.revision]);
@@ -260,18 +297,19 @@ export function KanbanHistoryAside() {
       return;
     }
     const box = node.getBoundingClientRect();
-    const offsets = [...node.children].slice(0, events.length).map(child => {
+    const buttons = [...node.querySelectorAll<HTMLElement>('[data-at]')];
+    const offsets = buttons.map(child => {
       const item = child.getBoundingClientRect();
       return { top: kanbanHistoryItemTop(item.top, box.top, node.scrollTop), height: item.height };
     });
     const index = kanbanHistoryVisibleIndex(offsets, node.scrollTop);
-    const time = events[index]?.created_at;
-    if (time != null) setAnchor(time);
+    const time = Number(buttons[index]?.dataset.at);
+    if (Number.isFinite(time)) setAnchor(time);
     if (node.scrollTop > 24) stick.current = false;
     if (loading.current) return;
     if (hasOlder && node.scrollTop + node.clientHeight >= node.scrollHeight - 80) {
       const oldest = events[events.length - 1];
-      if (oldest) void load(`?before_seq=${oldest.seq}&limit=40`, 'older');
+      if (oldest && oldest.created_at > now - KANBAN_HISTORY_WINDOW) void load(`?before_seq=${oldest.seq}&limit=100`, 'older');
     }
     if (hasNewer && node.scrollTop < 24) {
       const newest = events[0];
@@ -279,33 +317,32 @@ export function KanbanHistoryAside() {
     }
   };
 
-  const buttonForHour = (hour: number) => {
+  const measuredItems = () => {
     const node = listRef.current;
-    if (!node) return null;
-    return [...node.querySelectorAll<HTMLElement>('[data-at]')].find(el => {
-      const time = Number(el.dataset.at);
-      return time >= hour && time <= hour + 3599;
-    }) ?? null;
+    if (!node) return [];
+    const box = node.getBoundingClientRect();
+    return [...node.querySelectorAll<HTMLElement>('[data-at]')].map(el => ({
+      time: Number(el.dataset.at),
+      top: kanbanHistoryItemTop(el.getBoundingClientRect().top, box.top, node.scrollTop),
+    })).filter(item => Number.isFinite(item.time));
   };
-  const alignHour = (hour: number) => {
+  const followTime = (time: number) => {
     const node = listRef.current;
-    const child = buttonForHour(hour);
-    if (!child || !node) return false;
-    const top = kanbanHistoryItemTop(child.getBoundingClientRect().top, node.getBoundingClientRect().top, node.scrollTop);
-    if (Math.abs(node.scrollTop - top) > 1) {
-      holdScroll.current = true;
-      node.scrollTop = top;
-    }
+    if (!node) return;
+    holdScroll.current = true;
+    node.scrollTop = kanbanHistoryScrollForTime(measuredItems(), time);
+    setAnchor(time);
     if (node.scrollTop > 24) stick.current = false;
-    return true;
   };
-  const scrollToHour = (hour: number, fetchMissing: boolean) => {
-    setAnchor(hour);
-    if (alignHour(hour)) return;
-    if (!fetchMissing || range.oldest == null || range.newest == null) return;
-    pendingHour.current = hour;
-    stick.current = false;
-    void load(`?at=${hour + 3599}&limit=40`, 'replace');
+  const settleTime = (time: number) => {
+    const node = listRef.current;
+    const items = measuredItems();
+    const index = kanbanHistoryNearestIndex(items.map(item => item.time), time);
+    if (!node || index < 0) return;
+    holdScroll.current = true;
+    node.scrollTo({ top: items[index].top, behavior: 'smooth' });
+    setAnchor(items[index].time);
+    if (items[index].top > 24) stick.current = false;
   };
 
   useEffect(() => {
@@ -317,19 +354,6 @@ export function KanbanHistoryAside() {
     observer.observe(node);
     return () => observer.disconnect();
   }, [chrome.collapsed, projectId]);
-
-  useEffect(() => {
-    if (scrubbingRef.current) return;
-    const hour = pendingHour.current;
-    const node = listRef.current;
-    if (hour == null || !node) return;
-    const child = buttonForHour(hour);
-    if (!child || !node) return;
-    pendingHour.current = null;
-    holdScroll.current = true;
-    node.scrollTop = kanbanHistoryItemTop(child.getBoundingClientRect().top, node.getBoundingClientRect().top, node.scrollTop);
-    setAnchor(hour);
-  }, [events]);
 
   const beginResize = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (window.matchMedia('(max-width: 900px)').matches) return;
@@ -355,45 +379,54 @@ export function KanbanHistoryAside() {
     return <aside className="workspace workspace-collapsed kanban-history" aria-label={t('kanban.history')}><div className="workspace-collapsed-actions"><button type="button" className="workspace-rail-btn" title={t('kanban.historyExpand')} aria-label={t('kanban.historyExpand')} onClick={() => setKanbanHistoryCollapsed(false)}><ChevronLeft /></button></div></aside>;
   }
 
-  const shown = anchor ?? events[0]?.created_at ?? null;
-  const markerTop = range.oldest == null || range.newest == null || shown == null ? 0 : kanbanHistoryRatio(range.oldest, range.newest, shown);
-  const hourText = shown == null ? null : kanbanHistoryTickText(kanbanHistoryHourStart(shown));
-  const hourLabel = hourText ? `${hourText.day} ${hourText.clock}` : '';
+  const shownEvents = events.filter(item => item.created_at >= now - KANBAN_HISTORY_WINDOW);
+  const oldest = shownEvents.reduce<number | null>((min, item) => min == null || item.created_at < min ? item.created_at : min, null);
+  const newest = shownEvents.reduce<number | null>((max, item) => max == null || item.created_at > max ? item.created_at : max, null);
+  const shown = anchor ?? shownEvents[0]?.created_at ?? null;
+  const markerTop = oldest == null || newest == null || shown == null ? 0 : kanbanHistoryRatio(oldest, newest, shown);
+  const tipTime = tipAt ?? shown;
+  const tipTop = oldest == null || newest == null || tipTime == null ? markerTop : kanbanHistoryRatio(oldest, newest, tipTime);
+  const tipText = tipTime == null ? null : kanbanHistoryTickText(tipTime);
+  const hourLabel = tipText ? `${tipText.day} ${tipText.clock}` : '';
   const maxLabels = Math.max(4, Math.floor((railHeight - 32) / 28) || 8);
-  const ticks = range.oldest == null || range.newest == null ? [] : kanbanHistoryHourLabels(range.oldest, range.newest, maxLabels);
-  const hourFromPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
-    if (range.oldest == null || range.newest == null) return null;
+  const ticks = oldest == null || newest == null ? [] : kanbanHistoryHourLabels(oldest, newest, maxLabels);
+  const timeFromPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (oldest == null || newest == null) return null;
     const rect = event.currentTarget.getBoundingClientRect();
-    return kanbanHistoryHourAt(range.oldest, range.newest, kanbanHistoryRailRatio(event.clientY, rect.top, rect.height));
+    return kanbanHistoryTimeAt(oldest, newest, kanbanHistoryRailRatio(event.clientY, rect.top, rect.height));
   };
   const onRailDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     event.currentTarget.setPointerCapture(event.pointerId);
     scrubbingRef.current = true;
     setTip(true);
     stick.current = false;
-    const hour = hourFromPointer(event);
-    if (hour != null) scrollToHour(hour, false);
+    const time = timeFromPointer(event);
+    if (time != null) setTipAt(time);
   };
   const onRailMove = (event: ReactPointerEvent<HTMLDivElement>) => {
     if (!scrubbingRef.current) return;
     setTip(true);
-    const hour = hourFromPointer(event);
-    if (hour != null) scrollToHour(hour, false);
+    const time = timeFromPointer(event);
+    if (time == null) return;
+    setTipAt(time);
+    followTime(time);
   };
   const onRailUp = (event: ReactPointerEvent<HTMLDivElement>) => {
-    const hour = hourFromPointer(event);
+    const time = timeFromPointer(event);
     scrubbingRef.current = false;
     setTip(false);
-    if (hour != null) scrollToHour(hour, true);
+    setTipAt(null);
+    if (time != null) settleTime(time);
   };
   const onRailKey = (event: ReactKeyboardEvent<HTMLDivElement>) => {
-    if (range.oldest == null || range.newest == null) return;
-    const next = kanbanHistoryHourStep(range.oldest, range.newest, shown ?? range.newest, event.key);
+    if (oldest == null || newest == null) return;
+    const next = kanbanHistoryHourStep(oldest, newest, shown ?? newest, event.key);
     if (next == null) return;
     event.preventDefault();
     scrubbingRef.current = false;
     setTip(false);
-    scrollToHour(next, true);
+    setTipAt(null);
+    settleTime(next);
   };
   return <>
     <div className="sidebar-resize-handle workspace-resize-handle" role="separator" aria-label={t('kanban.historyResize')} aria-orientation="vertical" aria-valuemin={KANBAN_HISTORY_WIDTH_MIN} aria-valuemax={KANBAN_HISTORY_WIDTH_MAX} aria-valuenow={chrome.width} tabIndex={0} onPointerDown={beginResize} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize} onKeyDown={event => {
@@ -406,7 +439,7 @@ export function KanbanHistoryAside() {
       <header className="workspace-head"><span className="panel-title">{t('kanban.history')}</span><span /><button type="button" aria-label={t('kanban.historyCollapse')} onClick={() => setKanbanHistoryCollapsed(true)}><X /></button></header>
       <div className="kanban-history-body">
         <div className="kanban-history-list" ref={listRef} onScroll={onScroll}>
-          {events.map(item => <button type="button" key={item.id} data-at={item.created_at} className="kanban-history-item" onClick={() => requestKanbanCard(item.card_id)}>
+          {shownEvents.map(item => <button type="button" key={item.id} data-at={item.created_at} className="kanban-history-item" onClick={() => requestKanbanCard(item.card_id)}>
             <span className="kanban-dot" data-status={item.status} />
             <div className="kanban-history-copy">
               <div className="kanban-history-title"><span>{item.title}</span>{kanbanHistoryShowsAgent(item.source) ? <em className="kanban-history-agent">Agent</em> : null}</div>
@@ -418,7 +451,7 @@ export function KanbanHistoryAside() {
         <div className="kanban-history-rail" ref={railRef} role="slider" tabIndex={0} aria-label={t('kanban.historyTimeline')} aria-orientation="vertical" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(markerTop * 100)} aria-valuetext={hourLabel || undefined} onPointerDown={onRailDown} onPointerMove={onRailMove} onPointerUp={onRailUp} onPointerCancel={onRailUp} onKeyDown={onRailKey}>
           <i />
           <b style={{ top: `calc(16px + ${markerTop} * (100% - 32px))` }} />
-          {tip && hourLabel ? <span className="kanban-history-tip" role="tooltip" style={{ top: `calc(16px + ${markerTop} * (100% - 32px))` }}>{hourLabel}</span> : null}
+          {tip && hourLabel ? <span className="kanban-history-tip" role="tooltip" style={{ top: `calc(16px + ${tipTop} * (100% - 32px))` }}>{hourLabel}</span> : null}
           {ticks.map(tick => {
             const label = kanbanHistoryTickText(tick.time);
             return <span key={tick.time} className="kanban-history-tick" style={{ top: `calc(16px + ${tick.ratio} * (100% - 32px))` }}><span>{label.day}</span><span>{label.clock}</span></span>;
