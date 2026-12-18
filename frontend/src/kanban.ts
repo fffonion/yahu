@@ -136,7 +136,7 @@ export const KANBAN_SHEET_MIN = 300;
 export const KANBAN_SHEET_MAX = 760;
 export const KANBAN_SHEET_DEFAULT = 420;
 const KANBAN_SHEET_STEP = 16;
-const KANBAN_TAG_TONES = 8;
+const KANBAN_TAG_TONES = 24;
 
 export function kanbanSheetWidth(value: number) {
   if (!Number.isFinite(value)) return KANBAN_SHEET_DEFAULT;

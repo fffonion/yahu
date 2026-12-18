@@ -131,7 +131,9 @@ describe('kanban board', () => {
   test('a tag keeps one tone and edits one chip at a time', () => {
     expect(kanbanTagTone('Alpha')).toBe(kanbanTagTone(' alpha '));
     expect(kanbanTagTone('Alpha')).toBeGreaterThanOrEqual(0);
-    expect(kanbanTagTone('Alpha')).toBeLessThan(8);
+    expect(kanbanTagTone('Alpha')).toBeLessThan(24);
+    const tones = new Set(['red', 'blue', 'ops', 'docs', 'bug', 'feat', 'ui', 'api', 'infra', 'data', 'ml', 'qa', 'ios', 'web', 'sec', 'perf', 'a11y', 'i18n', 'ci', 'db'].map(kanbanTagTone));
+    expect(tones.size).toBeGreaterThan(8);
     expect(kanbanAddTag(['alpha'], 'beta, alpha')).toEqual(['alpha', 'beta']);
     expect(kanbanRemoveTag(['alpha', 'beta'], 'alpha')).toEqual(['beta']);
   });
