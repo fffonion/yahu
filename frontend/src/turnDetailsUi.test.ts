@@ -67,6 +67,14 @@ describe('turn detail fold UI', () => {
     expect(normalGroupIndex).toBeGreaterThan(normalMapIndex);
   });
 
+  test('opened detail entries do not keep the theme info border', () => {
+    const styles = css();
+    const themeBorder = styles.lastIndexOf('.tool-card{border-color:color-mix(in srgb,var(--info) 22%,var(--border))}');
+    const cleared = styles.lastIndexOf('.chat-main-panel .turn-detail-body .tool-card{border-color:transparent}');
+    expect(themeBorder).toBeGreaterThan(-1);
+    expect(cleared).toBeGreaterThan(themeBorder);
+  });
+
   test('outer turn detail group has compact collapsed styling separate from inner tool and reasoning folds', () => {
     const styles = css();
     expect(styles).toContain('.turn-detail-group');

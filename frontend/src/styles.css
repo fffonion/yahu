@@ -164,6 +164,7 @@ select:focus,input:focus,textarea:focus{box-shadow:0 0 0 3px var(--focus-ring)}
 
 /* Keep chat text flush with the history canvas; theme bubble colors must not repaint zero-padding containers. */
 .chat-main-panel .msg-row.user .msg-content,.chat-main-panel .msg-row.assistant .msg-content,.chat-main-panel .msg-row.system .msg-content{background:transparent;border-color:transparent}
+.chat-main-panel .turn-detail-body .tool-card{border-color:transparent}
 .turn-detail-summary{border-radius:var(--radius-md)}
 .msg-reasoning{border-radius:var(--radius-sm)}
 
