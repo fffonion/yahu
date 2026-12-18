@@ -42,6 +42,7 @@ import {
   KANBAN_HISTORY_WIDTH_MIN,
   KANBAN_HISTORY_WINDOW,
   readKanbanHistoryWidth,
+  shouldCloseKanbanHistoryAfterSelection,
   kanbanRemoveTag,
   kanbanSelectedProject,
   kanbanSheetWidthFromKey,
@@ -399,6 +400,21 @@ export function KanbanHistoryAside() {
     resizeRef.current = null;
   };
 
+  useLayoutEffect(() => {
+    const node = previewRef.current;
+    const anchor = previewAnchor.current;
+    if (!preview || !node || !anchor) return;
+    const rect = anchor.getBoundingClientRect();
+    const panel = node.getBoundingClientRect();
+    const box = kanbanHistoryPreviewBox(
+      { top: rect.top, left: rect.left, height: rect.height },
+      { width: window.innerWidth, height: window.innerHeight },
+      { width: panel.width, height: panel.height },
+    );
+    if (Math.abs(box.top - preview.top) <= 1 && Math.abs(box.left - preview.left) <= 1) return;
+    setPreview(current => current && current.id === preview.id ? { ...current, top: box.top, left: box.left } : current);
+  }, [preview]);
+
   if (chrome.collapsed) {
     return <aside className="workspace workspace-collapsed kanban-history" aria-label={t('kanban.history')}><div className="workspace-collapsed-actions"><button type="button" className="workspace-rail-btn" title={t('kanban.historyExpand')} aria-label={t('kanban.historyExpand')} onClick={() => setKanbanHistoryCollapsed(false)}><ChevronLeft /></button></div></aside>;
   }
@@ -490,20 +506,6 @@ export function KanbanHistoryAside() {
     }
     void kanbanCardForHistory(projectId, item.card_id).then(place).catch(() => place(null));
   };
-  useLayoutEffect(() => {
-    const node = previewRef.current;
-    const anchor = previewAnchor.current;
-    if (!preview || !node || !anchor) return;
-    const rect = anchor.getBoundingClientRect();
-    const panel = node.getBoundingClientRect();
-    const box = kanbanHistoryPreviewBox(
-      { top: rect.top, left: rect.left, height: rect.height },
-      { width: window.innerWidth, height: window.innerHeight },
-      { width: panel.width, height: panel.height },
-    );
-    if (Math.abs(box.top - preview.top) <= 1 && Math.abs(box.left - preview.left) <= 1) return;
-    setPreview(current => current && current.id === preview.id ? { ...current, top: box.top, left: box.left } : current);
-  }, [preview]);
   return <>
     <div className="sidebar-resize-handle workspace-resize-handle" role="separator" aria-label={t('kanban.historyResize')} aria-orientation="vertical" aria-valuemin={KANBAN_HISTORY_WIDTH_MIN} aria-valuemax={KANBAN_HISTORY_WIDTH_MAX} aria-valuenow={chrome.width} tabIndex={0} onPointerDown={beginResize} onPointerMove={moveResize} onPointerUp={endResize} onPointerCancel={endResize} onKeyDown={event => {
       const next = kanbanHistoryWidthFromKey(chrome.width, event.key);
@@ -515,7 +517,7 @@ export function KanbanHistoryAside() {
       <header className="workspace-head"><span className="panel-title">{t('kanban.history')}</span><span /><button type="button" aria-label={t('kanban.historyCollapse')} onClick={() => setKanbanHistoryCollapsed(true)}><X /></button></header>
       <div className="kanban-history-body">
         <div className="kanban-history-list" ref={listRef} onScroll={onScroll}>
-          {shownEvents.map(item => <button type="button" key={item.id} data-at={item.created_at} className="kanban-history-item" onMouseEnter={event => openHistoryPreview(item, event.currentTarget)} onMouseLeave={closeHistoryPreview} onClick={() => { closeHistoryPreview(); requestKanbanCard(item.card_id); }}>
+          {shownEvents.map(item => <button type="button" key={item.id} data-at={item.created_at} className="kanban-history-item" onMouseEnter={event => openHistoryPreview(item, event.currentTarget)} onMouseLeave={closeHistoryPreview} onClick={() => { closeHistoryPreview(); if (shouldCloseKanbanHistoryAfterSelection(window.innerWidth)) setKanbanHistoryCollapsed(true); requestKanbanCard(item.card_id); }}>
             <span className="kanban-dot" data-status={item.status} />
             <div className="kanban-history-copy">
               <div className="kanban-history-title"><span>{item.title}</span>{kanbanHistoryShowsAgent(item.source) ? <em className="kanban-history-agent">Agent</em> : null}</div>

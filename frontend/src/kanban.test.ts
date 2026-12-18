@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { applyKanbanDrop, kanbanAddTag, kanbanAlertText, kanbanBoardTags, kanbanCardById, kanbanCardFace, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanHistoryHourAt, kanbanHistoryHourIndex, kanbanHistoryHourLabels, kanbanHistoryHourStart, kanbanHistoryAgo, kanbanHistoryHourStep, kanbanHistoryItemTop, kanbanHistoryNearestIndex, kanbanHistoryPreviewBox, kanbanHistoryRailRatio, kanbanHistoryRatio, kanbanHistoryScrollForTime, kanbanHistoryShowsAgent, kanbanHistoryTicks, kanbanHistoryTimeAt, kanbanHistoryVisibleIndex, kanbanHistoryWidthFromKey, kanbanHistoryWidthFromPointer, kanbanLiveFrame, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, notifyKanbanAlert, kanbanBrowserNotifyEnabled, readKanbanHistoryWidth, readKanbanSheetWidth, KANBAN_BROWSER_NOTIFY_KEY, KANBAN_HISTORY_WINDOW, type KanbanColumns } from './kanban';
+import { applyKanbanDrop, kanbanAddTag, kanbanAlertText, kanbanBoardTags, kanbanCardById, kanbanCardFace, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanHistoryHourAt, kanbanHistoryHourIndex, kanbanHistoryHourLabels, kanbanHistoryHourStart, kanbanHistoryAgo, kanbanHistoryHourStep, kanbanHistoryItemTop, kanbanHistoryNearestIndex, kanbanHistoryPreviewBox, kanbanHistoryRailRatio, kanbanHistoryRatio, kanbanHistoryScrollForTime, kanbanHistoryShowsAgent, shouldCloseKanbanHistoryAfterSelection, kanbanHistoryTicks, kanbanHistoryTimeAt, kanbanHistoryVisibleIndex, kanbanHistoryWidthFromKey, kanbanHistoryWidthFromPointer, kanbanLiveFrame, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, notifyKanbanAlert, kanbanBrowserNotifyEnabled, readKanbanHistoryWidth, readKanbanSheetWidth, KANBAN_BROWSER_NOTIFY_KEY, KANBAN_HISTORY_WINDOW, type KanbanColumns } from './kanban';
 
 describe('kanban board', () => {
   test('labels escalated without the misspelling', () => {
@@ -207,8 +207,26 @@ describe('kanban board', () => {
     expect(styles).toContain('.kanban-board{grid-template-columns:1fr;grid-auto-rows:max-content;align-items:start;');
     expect(styles).toContain('.kanban-column{min-width:0;min-height:0;height:auto;overflow:hidden}.kanban-column[data-status="in_progress"]{order:1}.kanban-column[data-status="in_review"]{order:2}.kanban-column[data-status="todo"]{order:3}.kanban-column[data-status="done"]{order:4}.kanban-column{order:5}.kanban-card{touch-action:pan-y}');
     expect(panel).toContain('if (!kanbanPointerDrags(event.pointerType)) return;');
-    expect(panel).toContain('onClick={() => { closeHistoryPreview(); requestKanbanCard(item.card_id); }}');
+    expect(panel).toContain('onClick={() => { closeHistoryPreview(); if (shouldCloseKanbanHistoryAfterSelection(window.innerWidth)) setKanbanHistoryCollapsed(true); requestKanbanCard(item.card_id); }}');
     expect(panel).toContain('kanbanCardById');
+  });
+
+  test('selecting a history item closes the mobile overlay before opening the card editor', () => {
+    const panel = readFileSync(new URL('./KanbanPanel.tsx', import.meta.url), 'utf8');
+    expect(shouldCloseKanbanHistoryAfterSelection(390)).toBe(true);
+    expect(shouldCloseKanbanHistoryAfterSelection(900)).toBe(true);
+    expect(shouldCloseKanbanHistoryAfterSelection(901)).toBe(false);
+    expect(panel).toContain("if (shouldCloseKanbanHistoryAfterSelection(window.innerWidth)) setKanbanHistoryCollapsed(true);");
+    expect(panel).toContain('requestKanbanCard(item.card_id);');
+  });
+
+  test('keeps history preview hooks stable when the drawer collapses', () => {
+    const panel = readFileSync(new URL('./KanbanPanel.tsx', import.meta.url), 'utf8');
+    const historyStart = panel.indexOf('export function KanbanHistoryAside()');
+    const collapsedReturn = panel.indexOf('if (chrome.collapsed)', historyStart);
+    const previewLayoutEffect = panel.indexOf('useLayoutEffect(() => {', historyStart);
+    expect(previewLayoutEffect).toBeGreaterThan(historyStart);
+    expect(previewLayoutEffect).toBeLessThan(collapsedReturn);
   });
 
   test('history thumb follows the visible item and seeks whole hours', () => {

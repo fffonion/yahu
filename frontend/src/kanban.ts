@@ -322,6 +322,10 @@ export function kanbanHistoryAgo(createdAt: number, now = Date.now() / 1000, uni
 
 export const KANBAN_HISTORY_WINDOW = 3 * 86400;
 
+export function shouldCloseKanbanHistoryAfterSelection(viewportWidth: number) {
+  return viewportWidth <= 900;
+}
+
 export function kanbanHistoryNearestIndex(times: number[], time: number) {
   if (times.length === 0 || !Number.isFinite(time)) return -1;
   let best = 0;
