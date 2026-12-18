@@ -247,6 +247,63 @@ export function kanbanHistoryRailRatio(clientY: number, top: number, height: num
   return Math.min(1, Math.max(0, (clientY - top - inset) / span));
 }
 
+export function kanbanHistoryHourStart(time: number) {
+  return Math.floor(time / 3600) * 3600;
+}
+
+export function kanbanHistoryHourAt(oldest: number, newest: number, ratio: number) {
+  const start = kanbanHistoryHourStart(Math.min(oldest, newest));
+  const end = kanbanHistoryHourStart(Math.max(oldest, newest));
+  const snapped = kanbanHistoryHourStart(kanbanHistoryTimeAt(oldest, newest, ratio));
+  return Math.min(end, Math.max(start, snapped));
+}
+
+export function kanbanHistoryHourStep(oldest: number, newest: number, time: number, key: string) {
+  const start = kanbanHistoryHourStart(Math.min(oldest, newest));
+  const end = kanbanHistoryHourStart(Math.max(oldest, newest));
+  if (key === 'Home') return end;
+  if (key === 'End') return start;
+  if (key === 'ArrowUp') return Math.min(end, kanbanHistoryHourStart(time) + 3600);
+  if (key === 'ArrowDown') return Math.max(start, kanbanHistoryHourStart(time) - 3600);
+  return null;
+}
+
+export function kanbanHistoryHourLabels(oldest: number, newest: number, maxLabels = 18) {
+  const start = kanbanHistoryHourStart(Math.min(oldest, newest));
+  const end = kanbanHistoryHourStart(Math.max(oldest, newest));
+  const count = Math.round((end - start) / 3600) + 1;
+  if (count <= 1) return [{ time: end, ratio: kanbanHistoryRatio(oldest, newest, end) }];
+  const cap = Math.max(2, maxLabels);
+  const stepHours = count <= cap ? 1 : Math.ceil((count - 1) / (cap - 1));
+  const labels = [];
+  for (let time = end; time >= start; time -= stepHours * 3600) {
+    labels.push({ time, ratio: kanbanHistoryRatio(oldest, newest, time) });
+  }
+  if (labels[labels.length - 1].time !== start) labels.push({ time: start, ratio: kanbanHistoryRatio(oldest, newest, start) });
+  return labels;
+}
+
+export function kanbanHistoryItemTop(itemTop: number, containerTop: number, scrollTop: number) {
+  return itemTop - containerTop + scrollTop;
+}
+
+export function kanbanHistoryVisibleIndex(items: { top: number; height: number }[], scrollTop: number) {
+  if (items.length === 0) return -1;
+  const line = scrollTop + 1;
+  const index = items.findIndex(item => item.top + item.height > line);
+  return index >= 0 ? index : items.length - 1;
+}
+
+export function kanbanHistoryHourIndex(times: number[], hour: number) {
+  if (times.length === 0) return -1;
+  const end = hour + 3599;
+  const inHour = times.findIndex(time => time >= hour && time <= end);
+  if (inHour >= 0) return inHour;
+  const oldest = times[times.length - 1];
+  if (hour > times[0] || end < oldest) return -1;
+  return times.findIndex(time => time < hour);
+}
+
 export function kanbanHistoryTicks(oldest: number, newest: number, count = 4) {
   if (!Number.isFinite(oldest) || !Number.isFinite(newest) || newest < oldest) return [];
   const steps = Math.max(2, count);

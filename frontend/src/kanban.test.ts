@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { applyKanbanDrop, kanbanAddTag, kanbanBoardTags, kanbanCardById, kanbanCardFace, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanHistoryRailRatio, kanbanHistoryRatio, kanbanHistoryShowsAgent, kanbanHistoryTicks, kanbanHistoryTimeAt, kanbanHistoryWidthFromKey, kanbanHistoryWidthFromPointer, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, readKanbanHistoryWidth, readKanbanSheetWidth, type KanbanColumns } from './kanban';
+import { applyKanbanDrop, kanbanAddTag, kanbanBoardTags, kanbanCardById, kanbanCardFace, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanHistoryHourAt, kanbanHistoryHourIndex, kanbanHistoryHourLabels, kanbanHistoryHourStart, kanbanHistoryHourStep, kanbanHistoryItemTop, kanbanHistoryRailRatio, kanbanHistoryRatio, kanbanHistoryShowsAgent, kanbanHistoryTicks, kanbanHistoryTimeAt, kanbanHistoryVisibleIndex, kanbanHistoryWidthFromKey, kanbanHistoryWidthFromPointer, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, readKanbanHistoryWidth, readKanbanSheetWidth, type KanbanColumns } from './kanban';
 
 describe('kanban board', () => {
   test('labels escalated without the misspelling', () => {
@@ -170,6 +170,35 @@ describe('kanban board', () => {
     expect(panel).toContain('if (!kanbanPointerDrags(event.pointerType)) return;');
     expect(panel).toContain('onClick={() => requestKanbanCard(item.card_id)}');
     expect(panel).toContain('kanbanCardById');
+  });
+
+  test('history thumb follows the visible item and seeks whole hours', () => {
+    const base = Math.floor(1_700_000_000 / 3600) * 3600;
+    const oldest = base + 51 * 60;
+    const newest = base + 5 * 3600 + 60;
+    expect(kanbanHistoryHourStart(newest)).toBe(base + 5 * 3600);
+    expect(kanbanHistoryHourAt(oldest, newest, 0)).toBe(base + 5 * 3600);
+    expect(kanbanHistoryHourAt(oldest, newest, 1)).toBe(base);
+    expect(kanbanHistoryHourAt(oldest, newest, 0.5)).toBe(base + 2 * 3600);
+    expect(kanbanHistoryHourStep(oldest, newest, newest, 'ArrowDown')).toBe(base + 4 * 3600);
+    expect(kanbanHistoryHourStep(oldest, newest, base + 4 * 3600, 'ArrowUp')).toBe(base + 5 * 3600);
+    expect(kanbanHistoryHourStep(oldest, newest, newest, 'Home')).toBe(base + 5 * 3600);
+    expect(kanbanHistoryHourStep(oldest, newest, newest, 'End')).toBe(base);
+    expect(kanbanHistoryHourLabels(oldest, newest, 18).map(tick => tick.time % 3600)).toEqual([0, 0, 0, 0, 0, 0]);
+    expect(kanbanHistoryHourLabels(oldest, newest, 4).map(tick => tick.time)).toEqual([base + 5 * 3600, base + 3 * 3600, base + 3600, base]);
+    expect(kanbanHistoryVisibleIndex([{ top: 0, height: 40 }, { top: 40, height: 40 }], 0)).toBe(0);
+    expect(kanbanHistoryVisibleIndex([{ top: 0, height: 40 }, { top: 40, height: 40 }], 40)).toBe(1);
+    expect(kanbanHistoryItemTop(280, 50, 700)).toBe(930);
+    expect(kanbanHistoryHourIndex([newest, base + 4 * 3600 + 20, base + 3600], base + 4 * 3600)).toBe(1);
+    expect(kanbanHistoryHourIndex([newest], base)).toBe(-1);
+    const panel = readFileSync(new URL('./KanbanPanel.tsx', import.meta.url), 'utf8');
+    const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+    expect(panel).toContain('kanban-history-pad');
+    expect(styles).toContain('.kanban-history-pad{height:calc(100% - 72px)}');
+    expect(panel).toContain('kanbanHistoryHourAt');
+    expect(panel).toContain('kanban-history-tip');
+    expect(panel).not.toContain('kanbanHistoryRatio(range.oldest, range.newest, events[0].created_at)');
+    expect(styles).toContain('.kanban-history-tip{position:absolute;right:calc(100% + 8px);');
   });
 
   test('project menu renames before delete', () => {
