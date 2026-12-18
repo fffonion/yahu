@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Bot, ChevronLeft, Columns3, MessageSquare, Pencil, Plus, Trash2, X } from 'lucide-react';
-import { t } from './i18n';
+import { t, tf } from './i18n';
 import { pushHashRoute } from './hashRoute';
 import { SubagentProgressStack } from './SubagentProgressCard';
 import {
@@ -176,12 +176,8 @@ function useKanbanCardRequest() {
   );
 }
 
-function kanbanHistoryTickText(createdAt: number) {
-  const date = new Date(createdAt * 1000);
-  return {
-    day: date.toLocaleDateString(undefined, { month: '2-digit', day: '2-digit' }),
-    clock: date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }),
-  };
+function kanbanHistoryTickText(createdAt: number, now: number) {
+  return tf('kanban.ago', kanbanHistoryAgo(createdAt, now, 1));
 }
 
 const kanbanCards = new Map<string, KanbanCard>();
@@ -415,8 +411,8 @@ export function KanbanHistoryAside() {
   const markerTop = oldest == null || newest == null || shown == null ? 0 : kanbanHistoryRatio(oldest, newest, shown);
   const tipTime = tipAt ?? shown;
   const tipTop = oldest == null || newest == null || tipTime == null ? markerTop : kanbanHistoryRatio(oldest, newest, tipTime);
-  const tipText = tipTime == null ? null : kanbanHistoryTickText(tipTime);
-  const hourLabel = tipText ? `${tipText.day} ${tipText.clock}` : '';
+  const tipText = tipTime == null ? '' : kanbanHistoryTickText(tipTime, now);
+  const hourLabel = tipText;
   const maxLabels = Math.max(4, Math.floor((railHeight - 32) / 28) || 8);
   const ticks = oldest == null || newest == null ? [] : kanbanHistoryHourLabels(oldest, newest, maxLabels);
   const timeFromPointer = (event: ReactPointerEvent<HTMLDivElement>) => {
@@ -524,7 +520,7 @@ export function KanbanHistoryAside() {
             <span className="kanban-dot" data-status={item.status} />
             <div className="kanban-history-copy">
               <div className="kanban-history-title"><span>{item.title}</span>{kanbanHistoryShowsAgent(item.source) ? <em className="kanban-history-agent">Agent</em> : null}</div>
-              <time className="kanban-history-time" dateTime={new Date(item.created_at * 1000).toISOString()}>{kanbanHistoryAgo(item.created_at, now)}</time>
+              <time className="kanban-history-time" dateTime={new Date(item.created_at * 1000).toISOString()}>{tf('kanban.ago', kanbanHistoryAgo(item.created_at, now))}</time>
             </div>
           </button>)}
           <div className="kanban-history-pad" />
@@ -533,10 +529,7 @@ export function KanbanHistoryAside() {
           <i />
           <b style={{ top: `calc(16px + ${markerTop} * (100% - 32px))` }} />
           {tip && hourLabel ? <span className="kanban-history-tip" role="tooltip" style={{ top: `calc(16px + ${tipTop} * (100% - 32px))` }}>{hourLabel}</span> : null}
-          {ticks.map(tick => {
-            const label = kanbanHistoryTickText(tick.time);
-            return <span key={tick.time} className="kanban-history-tick" style={{ top: `calc(16px + ${tick.ratio} * (100% - 32px))` }}><span>{label.day}</span><span>{label.clock}</span></span>;
-          })}
+          {ticks.map(tick => <span key={tick.time} className="kanban-history-tick" style={{ top: `calc(16px + ${tick.ratio} * (100% - 32px))` }}>{kanbanHistoryTickText(tick.time, now)}</span>)}
         </div>
       </div>
     </aside>
