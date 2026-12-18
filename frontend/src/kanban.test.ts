@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { applyKanbanDrop, kanbanAddTag, kanbanBoardTags, kanbanCardById, kanbanCardFace, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanHistoryHourAt, kanbanHistoryHourIndex, kanbanHistoryHourLabels, kanbanHistoryHourStart, kanbanHistoryAgo, kanbanHistoryHourStep, kanbanHistoryItemTop, kanbanHistoryNearestIndex, kanbanHistoryPreviewBox, kanbanHistoryRailRatio, kanbanHistoryRatio, kanbanHistoryScrollForTime, kanbanHistoryShowsAgent, kanbanHistoryTicks, kanbanHistoryTimeAt, kanbanHistoryVisibleIndex, kanbanHistoryWidthFromKey, kanbanHistoryWidthFromPointer, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, readKanbanHistoryWidth, readKanbanSheetWidth, KANBAN_HISTORY_WINDOW, type KanbanColumns } from './kanban';
+import { applyKanbanDrop, kanbanAddTag, kanbanAlertText, kanbanBoardTags, kanbanCardById, kanbanCardFace, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanHistoryHourAt, kanbanHistoryHourIndex, kanbanHistoryHourLabels, kanbanHistoryHourStart, kanbanHistoryAgo, kanbanHistoryHourStep, kanbanHistoryItemTop, kanbanHistoryNearestIndex, kanbanHistoryPreviewBox, kanbanHistoryRailRatio, kanbanHistoryRatio, kanbanHistoryScrollForTime, kanbanHistoryShowsAgent, kanbanHistoryTicks, kanbanHistoryTimeAt, kanbanHistoryVisibleIndex, kanbanHistoryWidthFromKey, kanbanHistoryWidthFromPointer, kanbanLiveFrame, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, readKanbanHistoryWidth, readKanbanSheetWidth, KANBAN_HISTORY_WINDOW, type KanbanColumns } from './kanban';
 
 describe('kanban board', () => {
   test('labels escalated without the misspelling', () => {
@@ -11,6 +11,17 @@ describe('kanban board', () => {
   test('todo column label is TODO', () => {
     expect(kanbanStatusLabel('todo')).toBe('TODO');
     expect(kanbanStatusLabel('todo')).not.toBe('Todo');
+  });
+
+  test('live frames follow the open project and alert every done or escalated card', () => {
+    expect(kanbanLiveFrame({ kind: 'board', project_id: 'alpha' }, 'alpha')).toBe('board');
+    expect(kanbanLiveFrame({ kind: 'board', project_id: 'beta' }, 'alpha')).toBe('ignore');
+    expect(kanbanLiveFrame({ kind: 'alert', status: 'done', project_id: 'beta' }, 'alpha')).toBe('alert');
+    expect(kanbanLiveFrame({ kind: 'alert', status: 'escalated', project_id: 'beta' }, 'alpha')).toBe('alert');
+    expect(kanbanLiveFrame({ kind: 'alert', status: 'todo' }, 'alpha')).toBe('ignore');
+    expect(kanbanAlertText({ title: 'Ship it', status: 'escalated', project_name: 'Ops' })).toEqual({ title: 'Ship it', body: 'Escalated · Ops' });
+    const panel = readFileSync(new URL('./KanbanPanel.tsx', import.meta.url), 'utf8');
+    expect(panel).toContain('new EventSource(`/kanban/events?project=${encodeURIComponent(watched)}`)');
   });
 
   test('cross-column pointer drop uses coordinates, not the captured event.target', () => {

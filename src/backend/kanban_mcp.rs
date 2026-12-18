@@ -79,7 +79,10 @@ async fn kanban_mcp_call(
     })
     .await;
     match result {
-        Ok(Ok(value)) => kanban_mcp_result(id, value),
+        Ok(Ok(mut value)) => {
+            kanban_publish(&state.kanban_events, &kanban_take_live(&mut value));
+            kanban_mcp_result(id, value)
+        }
         Ok(Err(message)) => kanban_mcp_error(id, -32602, &message),
         Err(_) => kanban_mcp_error(id, -32603, "kanban task failed"),
     }
@@ -268,6 +271,8 @@ fn kanban_mcp_edit(home: &Path, args: &serde_json::Value) -> Result<serde_json::
         .transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)
         .map_err(|err| err.to_string())?;
     let mut cards = Vec::with_capacity(updates.len());
+    let mut live = Vec::new();
+    let mut boarded = std::collections::HashSet::new();
     for update in updates {
         let id = update
             .get("id")
@@ -375,9 +380,18 @@ fn kanban_mcp_edit(home: &Path, args: &serde_json::Value) -> Result<serde_json::
         if changed {
             kanban_record_event(&tx, &project_id, id, &title, &status, Some("Agent"))?;
         }
+        if boarded.insert(project_id.clone()) {
+            live.push(kanban_board_event(&project_id));
+        }
+        if status != old_status {
+            let project_name = kanban_project_name(&tx, &project_id);
+            if let Some(alert) = kanban_alert_event(&project_id, &project_name, id, &title, &status) {
+                live.push(alert);
+            }
+        }
     }
     tx.commit().map_err(|err| err.to_string())?;
-    Ok(serde_json::json!({"cards": cards}))
+    Ok(serde_json::json!({"cards": cards, "_live": live}))
 }
 
 fn kanban_mcp_create(home: &Path, args: &serde_json::Value) -> Result<serde_json::Value, String> {
@@ -435,7 +449,24 @@ fn kanban_mcp_create(home: &Path, args: &serde_json::Value) -> Result<serde_json
             },
         });
     }
-    Ok(serde_json::json!({ "cards": kanban_create_cards(home, project_id, &drafts, Some("Agent"))? }))
+    let cards = kanban_create_cards(home, project_id, &drafts, Some("Agent"))?;
+    let name = kanban_open(home)
+        .ok()
+        .map(|conn| kanban_project_name(&conn, project_id))
+        .unwrap_or_default();
+    let mut live = vec![kanban_board_event(project_id)];
+    for card in &cards {
+        if let Some(alert) = kanban_alert_event(
+            project_id,
+            &name,
+            card["id"].as_str().unwrap_or(""),
+            card["title"].as_str().unwrap_or(""),
+            card["status"].as_str().unwrap_or(""),
+        ) {
+            live.push(alert);
+        }
+    }
+    Ok(serde_json::json!({ "cards": cards, "_live": live }))
 }
 
 fn kanban_mcp_result(id: serde_json::Value, value: serde_json::Value) -> Response<Body> {

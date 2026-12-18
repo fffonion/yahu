@@ -10,7 +10,7 @@ describe('large-session staged loading UI', () => {
     expect(source).toContain("if (direction === 'latest') params.set('view', 'latest');");
     expect(source).toContain("const [latestReadySessionId, setLatestReadySessionId] = useState('');");
     expect(source).toContain("setLatestReadySessionId(sessionId);");
-    expect(source).toContain("if (!latestReadySessionId || latestReadySessionId !== activeSessionId) return;");
+    expect(source).toContain("if (mode !== 'chat' || !latestReadySessionId || latestReadySessionId !== activeSessionId) return;");
     expect(source).toContain('Promise.allSettled([');
     expect(source).toContain('loadUserMessageNav(latestReadySessionId)');
     expect(source).toContain('loadContextWindowSnapshot(latestReadySessionId)');

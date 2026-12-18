@@ -123,12 +123,15 @@ const requestPreferences: PreferenceRequest = async patch => {
   return { preferences, conflict: response.status === 409 };
 };
 
-export function useUiPreferences() {
+export function useUiPreferences(live: boolean) {
   const [view, setView] = useState<PreferenceValues | null>(null);
   const [sync] = useState(() => createPreferenceSync(readLegacyPreferences(key => localStorage.getItem(key)), setView, requestPreferences));
   useEffect(() => {
-    const refresh = () => { if (!document.hidden) void sync.refresh().catch(() => {}); };
     void sync.refresh().catch(() => {});
+  }, [sync]);
+  useEffect(() => {
+    if (!live) return;
+    const refresh = () => { if (!document.hidden) void sync.refresh().catch(() => {}); };
     const timer = window.setInterval(refresh, 5000);
     window.addEventListener('focus', refresh);
     window.addEventListener('online', refresh);
@@ -139,7 +142,7 @@ export function useUiPreferences() {
       window.removeEventListener('online', refresh);
       document.removeEventListener('visibilitychange', refresh);
     };
-  }, [sync]);
+  }, [live, sync]);
   return [view ?? sync.current(), sync] as const;
 }
 

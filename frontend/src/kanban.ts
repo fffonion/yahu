@@ -166,6 +166,36 @@ export function kanbanTagTone(tag: string) {
   return hash % KANBAN_TAG_TONES;
 }
 
+export type KanbanLiveEvent = {
+  kind?: string;
+  project_id?: string;
+  project_name?: string;
+  card_id?: string;
+  title?: string;
+  status?: string;
+};
+
+export function kanbanLiveFrame(event: KanbanLiveEvent, watched: string) {
+  if (event.kind === 'board') return event.project_id === watched ? 'board' : 'ignore';
+  if (event.kind === 'alert' && (event.status === 'done' || event.status === 'escalated')) return 'alert';
+  return 'ignore';
+}
+
+export function kanbanAlertText(event: KanbanLiveEvent) {
+  const status = event.status === 'escalated' ? 'Escalated' : 'Done';
+  const project = event.project_name?.trim();
+  return { title: event.title?.trim() || status, body: project ? `${status} · ${project}` : status };
+}
+
+export function notifyKanbanAlert(raw: string) {
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+  let event: KanbanLiveEvent;
+  try { event = JSON.parse(raw); } catch { return; }
+  if (kanbanLiveFrame(event, '') !== 'alert') return;
+  const text = kanbanAlertText(event);
+  new Notification(text.title, { body: text.body, tag: `kanban-${event.card_id || ''}-${event.status || ''}` });
+}
+
 export function kanbanHistoryPreviewBox(
   item: { top: number; left: number; height: number },
   viewport: { width: number; height: number },

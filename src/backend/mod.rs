@@ -192,6 +192,7 @@ struct AppState {
     updates: broadcast::Sender<String>,
     deletes: broadcast::Sender<String>,
     chat_streams: broadcast::Sender<String>,
+    kanban_events: broadcast::Sender<String>,
     session_watch_feeds: Arc<RwLock<HashMap<String, Arc<SharedSessionWatchFeed>>>>,
     active_chat_streams: Arc<RwLock<HashMap<String, ActiveChatStreamSnapshot>>>,
     active_chat_run_ids: Arc<RwLock<HashMap<String, String>>>,
@@ -355,6 +356,7 @@ pub async fn run() -> anyhow::Result<()> {
     let (updates, _) = broadcast::channel::<String>(128);
     let (deletes, _) = broadcast::channel::<String>(128);
     let (chat_streams, _) = broadcast::channel::<String>(CHAT_STREAM_BROADCAST_CAPACITY);
+    let (kanban_events, _) = broadcast::channel::<String>(128);
     let (fs_tx, fs_rx) = mpsc::unbounded_channel::<PathBuf>();
     let _image_watcher = start_image_watcher(&image_dir, fs_tx)?;
     tokio::spawn(process_fs_events(image_dir.clone(), fs_rx, updates.clone()));
@@ -375,6 +377,7 @@ pub async fn run() -> anyhow::Result<()> {
         updates,
         deletes,
         chat_streams,
+        kanban_events,
         session_watch_feeds: Arc::new(RwLock::new(HashMap::new())),
         active_chat_streams: Arc::new(RwLock::new(HashMap::new())),
         active_chat_run_ids: Arc::new(RwLock::new(HashMap::new())),
@@ -519,6 +522,7 @@ fn app_router(state: Arc<AppState>) -> Router {
         .route("/image-api/batch-delete", post(batch_delete))
         .route("/image-api/batch-download", post(batch_download))
         .route("/image-api/batch-mtime", post(batch_mtime))
+        .route("/kanban/events", get(kanban_events))
         .route(
             "/kanban/projects",
             get(list_kanban_projects).post(create_kanban_project),

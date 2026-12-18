@@ -7,6 +7,132 @@ const KANBAN_STATUSES: [&str; 6] = [
     "cancelled",
 ];
 
+fn kanban_alert_status(status: &str) -> bool {
+    status == "done" || status == "escalated"
+}
+
+fn kanban_board_event(project_id: &str) -> serde_json::Value {
+    serde_json::json!({"kind": "board", "project_id": project_id})
+}
+
+fn kanban_alert_event(
+    project_id: &str,
+    project_name: &str,
+    card_id: &str,
+    title: &str,
+    status: &str,
+) -> Option<serde_json::Value> {
+    if !kanban_alert_status(status) {
+        return None;
+    }
+    Some(serde_json::json!({
+        "kind": "alert",
+        "project_id": project_id,
+        "project_name": project_name,
+        "card_id": card_id,
+        "title": title,
+        "status": status,
+    }))
+}
+
+fn kanban_status_events(
+    project_id: &str,
+    project_name: &str,
+    card_id: &str,
+    title: &str,
+    old_status: &str,
+    new_status: &str,
+) -> Vec<serde_json::Value> {
+    let mut events = vec![kanban_board_event(project_id)];
+    if old_status != new_status
+        && let Some(alert) = kanban_alert_event(project_id, project_name, card_id, title, new_status)
+    {
+        events.push(alert);
+    }
+    events
+}
+
+fn kanban_frame_for(event: &serde_json::Value, watched: &str) -> Option<(&'static str, String)> {
+    let kind = event.get("kind").and_then(|value| value.as_str())?;
+    let project_id = event.get("project_id").and_then(|value| value.as_str()).unwrap_or("");
+    match kind {
+        "board" if project_id == watched => Some(("board", event.to_string())),
+        "alert" => {
+            let status = event.get("status").and_then(|value| value.as_str()).unwrap_or("");
+            if kanban_alert_status(status) {
+                Some(("alert", event.to_string()))
+            } else {
+                None
+            }
+        }
+        _ => None,
+    }
+}
+
+fn kanban_publish(tx: &broadcast::Sender<String>, events: &[serde_json::Value]) {
+    for event in events {
+        let _ = tx.send(event.to_string());
+    }
+}
+
+fn kanban_take_live(value: &mut serde_json::Value) -> Vec<serde_json::Value> {
+    value
+        .as_object_mut()
+        .and_then(|object| object.remove("_live"))
+        .and_then(|live| live.as_array().cloned())
+        .unwrap_or_default()
+}
+
+fn kanban_finish(state: &AppState, result: Result<serde_json::Value, String>) -> Response<Body> {
+    match result {
+        Ok(mut value) => {
+            kanban_publish(&state.kanban_events, &kanban_take_live(&mut value));
+            Json(value).into_response()
+        }
+        Err(message) => json_error(StatusCode::BAD_REQUEST, &message),
+    }
+}
+
+fn kanban_project_name(conn: &rusqlite::Connection, project_id: &str) -> String {
+    conn.query_row(
+        "SELECT name FROM projects WHERE id = ?1",
+        [project_id],
+        |row| row.get(0),
+    )
+    .unwrap_or_default()
+}
+
+#[derive(Deserialize)]
+struct KanbanEventsQuery {
+    project: String,
+}
+
+async fn kanban_events(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<KanbanEventsQuery>,
+) -> Sse<impl futures_core::Stream<Item = Result<SseEvent, Infallible>>> {
+    let watched = query.project;
+    let mut rx = state.kanban_events.subscribe();
+    let stream = async_stream::stream! {
+        loop {
+            match rx.recv().await {
+                Ok(text) => {
+                    if let Ok(event) = serde_json::from_str::<serde_json::Value>(&text)
+                        && let Some((name, data)) = kanban_frame_for(&event, &watched)
+                    {
+                        yield Ok(SseEvent::default().event(name).data(data));
+                    }
+                }
+                Err(broadcast::error::RecvError::Lagged(_)) => {
+                    yield Ok(SseEvent::default().event("board").data(kanban_board_event(&watched).to_string()));
+                }
+                Err(broadcast::error::RecvError::Closed) => break,
+            }
+        }
+    };
+    Sse::new(stream).keep_alive(KeepAlive::default())
+}
+
 fn kanban_open(home: &Path) -> Result<rusqlite::Connection, String> {
     let dir = home.join("yahu");
     std::fs::create_dir_all(&dir).map_err(|err| err.to_string())?;
@@ -372,10 +498,26 @@ fn kanban_create_card(
         }],
         None,
     )?;
-    created
+    let mut card = created
         .into_iter()
         .next()
-        .ok_or_else(|| "card not created".to_string())
+        .ok_or_else(|| "card not created".to_string())?;
+    let name = kanban_open(home)
+        .ok()
+        .map(|conn| kanban_project_name(&conn, project_id))
+        .unwrap_or_default();
+    let id = card["id"].as_str().unwrap_or("").to_string();
+    let created_title = card["title"].as_str().unwrap_or("").to_string();
+    let created_status = card["status"].as_str().unwrap_or("").to_string();
+    card["_live"] = serde_json::json!(kanban_status_events(
+        project_id,
+        &name,
+        &id,
+        &created_title,
+        "",
+        &created_status,
+    ));
+    Ok(card)
 }
 
 struct KanbanCardDraft {
@@ -609,7 +751,7 @@ async fn create_kanban_card(
         kanban_create_card(&home, &project_id, &title, &card_body, &status, &tags, None, priority)
     })
     .await;
-    kanban_json(result.unwrap_or_else(|_| Err("kanban task failed".to_string())))
+    kanban_finish(&state, result.unwrap_or_else(|_| Err("kanban task failed".to_string())))
 }
 
 async fn patch_kanban_card(
@@ -619,7 +761,7 @@ async fn patch_kanban_card(
 ) -> Response<Body> {
     let home = state.hermes_home.clone();
     let result = tokio::task::spawn_blocking(move || kanban_patch_card(&home, &card_id, &body)).await;
-    kanban_json(result.unwrap_or_else(|_| Err("kanban task failed".to_string())))
+    kanban_finish(&state, result.unwrap_or_else(|_| Err("kanban task failed".to_string())))
 }
 
 async fn delete_kanban_card(
@@ -628,7 +770,7 @@ async fn delete_kanban_card(
 ) -> Response<Body> {
     let home = state.hermes_home.clone();
     let result = tokio::task::spawn_blocking(move || kanban_delete_card(&home, &card_id)).await;
-    kanban_json(result.unwrap_or_else(|_| Err("kanban task failed".to_string())))
+    kanban_finish(&state, result.unwrap_or_else(|_| Err("kanban task failed".to_string())))
 }
 
 async fn delete_kanban_project(
@@ -784,6 +926,7 @@ fn kanban_patch_card(
     if changed {
         kanban_record_event(&tx, &project_id, card_id, &title, &current_status, None)?;
     }
+    let project_name = kanban_project_name(&tx, &project_id);
     tx.commit().map_err(|err| err.to_string())?;
     Ok(serde_json::json!({
         "id": card_id,
@@ -791,7 +934,8 @@ fn kanban_patch_card(
         "title": title,
         "body": card_body,
         "tags": tags,
-        "priority": priority
+        "priority": priority,
+        "_live": kanban_status_events(&project_id, &project_name, card_id, &title, &old_status, &current_status)
     }))
 }
 
@@ -824,7 +968,7 @@ fn kanban_delete_card(home: &Path, card_id: &str) -> Result<serde_json::Value, S
     .map_err(|err| err.to_string())?;
     kanban_renumber(&tx, &project_id, &status)?;
     tx.commit().map_err(|err| err.to_string())?;
-    Ok(serde_json::json!({ "id": card_id }))
+    Ok(serde_json::json!({ "id": card_id, "_live": [kanban_board_event(&project_id)] }))
 }
 
 fn kanban_delete_project(home: &Path, project_id: &str) -> Result<serde_json::Value, String> {
@@ -994,7 +1138,7 @@ fn kanban_reorder(
         }
     }
     tx.commit().map_err(|err| err.to_string())?;
-    Ok(serde_json::json!({"status": status, "ids": ids}))
+    Ok(serde_json::json!({"status": status, "ids": ids, "_live": [kanban_board_event(project_id)]}))
 }
 
 async fn reorder_kanban_column(
@@ -1020,7 +1164,7 @@ async fn reorder_kanban_column(
     let home = state.hermes_home.clone();
     let result = tokio::task::spawn_blocking(move || kanban_reorder(&home, &project_id, &status, &ids))
         .await;
-    kanban_json(result.unwrap_or_else(|_| Err("kanban task failed".to_string())))
+    kanban_finish(&state, result.unwrap_or_else(|_| Err("kanban task failed".to_string())))
 }
 
 struct KanbanHistoryRow {

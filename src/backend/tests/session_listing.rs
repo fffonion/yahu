@@ -2,6 +2,7 @@
         let (updates, _) = broadcast::channel::<String>(1);
         let (deletes, _) = broadcast::channel::<String>(1);
         let (chat_streams, _) = broadcast::channel::<String>(1);
+        let (kanban_events, _) = broadcast::channel::<String>(1);
         AppState {
             client: reqwest::Client::new(),
             api_url,
@@ -18,6 +19,7 @@
             updates,
             deletes,
             chat_streams,
+            kanban_events,
             session_watch_feeds: Arc::new(RwLock::new(HashMap::new())),
             active_chat_streams: Arc::new(RwLock::new(HashMap::new())),
             active_chat_run_ids: Arc::new(RwLock::new(HashMap::new())),

@@ -630,7 +630,7 @@ export default function App() {
   useEffect(() => { workspaceRevealRequest.current += 1; }, [workspaceCollapsed, mode, activeSessionId]);
   const [dialog, setDialog] = useState<DialogState>(null);
   const [activeSessionDetail, setActiveSessionDetail] = useState<Session | null>(null);
-  const [uiPreferences, preferenceSync] = useUiPreferences();
+  const [uiPreferences, preferenceSync] = useUiPreferences(mode === 'chat' || mode === 'insights');
   const pinnedIds = useMemo(() => new Set(uiPreferences.pinned_sessions), [uiPreferences.pinned_sessions]);
   const setPinnedIds = useCallback((update: (ids: Set<string>) => Set<string>) => {
     void preferenceSync.change('pinned_sessions', ids => Array.from(update(new Set(ids)))).catch(() => {});
@@ -681,6 +681,8 @@ export default function App() {
   const messageRequestRef = useRef(0);
   const contextWindowRequestRef = useRef(0);
   const contextWindowRefreshTimerRef = useRef<number | null>(null);
+  const modeRef = useRef(mode);
+  modeRef.current = mode;
   const userNavRequestRef = useRef(0);
   const loadingMessagesRef = useRef(false);
   const hasOlderRef = useRef(false);
@@ -1289,6 +1291,7 @@ export default function App() {
   }, []);
 
   const loadContextWindowSnapshot = useCallback(async (sessionId: string) => {
+    if (modeRef.current !== 'chat') return;
     const req = ++contextWindowRequestRef.current;
     if (!sessionId || sessionId === DRAFT_SESSION_ID) {
       setContextWindowSnapshot(null);
@@ -1897,16 +1900,16 @@ export default function App() {
     loadMessageWindow(activeSessionId, 'latest', restored ? undefined : savedAnchor?.id);
   }, [activeSessionId]);
   useEffect(() => {
-    if (!latestReadySessionId || latestReadySessionId !== activeSessionId) return;
+    if (mode !== 'chat' || !latestReadySessionId || latestReadySessionId !== activeSessionId) return;
     void Promise.allSettled([
       loadUserMessageNav(latestReadySessionId),
       loadContextWindowSnapshot(latestReadySessionId),
     ]);
-  }, [activeSessionId, latestReadySessionId, loadContextWindowSnapshot, loadUserMessageNav]);
+  }, [mode, activeSessionId, latestReadySessionId, loadContextWindowSnapshot, loadUserMessageNav]);
   useEffect(() => {
     if (watchSourceRef.current) { watchSourceRef.current.close(); watchSourceRef.current = null; }
     clearNewMessages();
-    if (!activeSessionId || activeSessionId === DRAFT_SESSION_ID) return;
+    if (mode !== 'chat' || !activeSessionId || activeSessionId === DRAFT_SESSION_ID) return;
     const watchedSessionId = activeSessionId;
     const es = new EventSource(`/chat/watch/${encodeURIComponent(watchedSessionId)}`);
     watchSourceRef.current = es;
@@ -1941,7 +1944,7 @@ export default function App() {
     };
     es.onerror = () => { watchSourceRef.current = null; };
     return () => { es.close(); watchSourceRef.current = null; };
-  }, [activeSession?.source, activeSessionId, clearNewMessages, loadUserMessageNav, scheduleContextWindowSnapshot]);
+  }, [mode, activeSession?.source, activeSessionId, clearNewMessages, loadUserMessageNav, scheduleContextWindowSnapshot]);
   useEffect(() => { streamingSessionIdRef.current = streamingSessionId; }, [streamingSessionId]);
   useEffect(() => {
     if (mode !== 'chat' || !activeSessionId || activeSessionId === DRAFT_SESSION_ID) return;
@@ -2744,7 +2747,7 @@ export default function App() {
         <div className="rail">
           <button className="rail-btn muted" onClick={() => setSidebarCollapsed((v) => !v)} title={sidebarCollapsed ? t('nav.expandSidebar') : t('nav.collapseSidebar')}>{sidebarCollapsed ? <ChevronRight /> : <ChevronLeft />}</button>
           <button className={`rail-btn nav-chat ${mode === 'chat' ? 'active' : ''}`} onClick={() => setNavMode('chat')} title={t('nav.chat')}><MessageSquare /></button>
-          <button className={`rail-btn nav-kanban ${mode === 'kanban' ? 'active' : ''}`} onClick={() => setNavMode('kanban')} title={t('nav.kanban')}><Columns3 /></button>
+          <button className={`rail-btn nav-kanban ${mode === 'kanban' ? 'active' : ''}`} onClick={() => { setNavMode('kanban'); if (typeof Notification !== 'undefined' && Notification.permission === 'default') void Notification.requestPermission(); }} title={t('nav.kanban')}><Columns3 /></button>
           <button className={`rail-btn nav-cron ${mode === 'cron' ? 'active' : ''}`} onClick={() => setNavMode('cron')} title={t('nav.cron')}><CalendarClock /></button>
           <button className={`rail-btn nav-insights ${mode === 'insights' ? 'active' : ''}`} onClick={() => setNavMode('insights', true)} title={t('nav.insights')}><LineChart /></button>
           <button className={`rail-btn nav-usage ${mode === 'usage' ? 'active' : ''}`} onClick={() => setNavMode('usage', true)} title={t('nav.usage')}><ChartNoAxesColumnIncreasing /></button>

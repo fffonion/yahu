@@ -48,6 +48,7 @@ import {
   kanbanSheetWidthFromPointer,
   kanbanStatusLabel,
   kanbanTagTone,
+  notifyKanbanAlert,
   readKanbanSheetWidth,
   type KanbanCard,
   type KanbanColumns,
@@ -664,6 +665,18 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
     if (!projectId) { setColumns({}); return; }
     loadBoard(projectId).catch(err => setStatus(err.message));
   }, [projectId, setStatus]);
+  useEffect(() => {
+    if (!projectId) return;
+    const watched = projectId;
+    const source = new EventSource(`/kanban/events?project=${encodeURIComponent(watched)}`);
+    source.addEventListener('board', () => {
+      if (currentKanbanProjectId() !== watched) return;
+      loadBoard(watched).catch(() => {});
+      bumpKanbanHistory();
+    });
+    source.addEventListener('alert', event => notifyKanbanAlert((event as MessageEvent).data));
+    return () => source.close();
+  }, [projectId]);
   const cardRequest = useKanbanCardRequest();
   const openedCardToken = useRef(0);
   useEffect(() => {

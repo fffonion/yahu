@@ -23,6 +23,22 @@
             .collect()
     }
 
+    #[test]
+    fn kanban_live_frames_keep_board_updates_on_the_watched_project() {
+        let board = kanban_board_event("alpha");
+        let other = kanban_board_event("beta");
+        let done = kanban_status_events("beta", "Ops", "card-1", "Ship it", "todo", "done");
+        let escalated = kanban_status_events("gamma", "Ops", "card-2", "Blocked", "in_review", "escalated");
+        let same = kanban_status_events("alpha", "Ops", "card-3", "Still done", "done", "done");
+        assert_eq!(kanban_frame_for(&board, "alpha").unwrap().0, "board");
+        assert!(kanban_frame_for(&other, "alpha").is_none());
+        assert_eq!(done.len(), 2);
+        assert_eq!(kanban_frame_for(&done[1], "alpha").unwrap().0, "alert");
+        assert_eq!(kanban_frame_for(&escalated[1], "alpha").unwrap().0, "alert");
+        assert_eq!(same.len(), 1);
+        assert!(kanban_frame_for(&same[0], "beta").is_none());
+    }
+
     #[tokio::test]
     async fn kanban_projects_isolate_their_cards() {
         let temp = tempfile::tempdir().unwrap();
