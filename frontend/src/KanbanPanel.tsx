@@ -48,7 +48,6 @@ import {
   kanbanSheetWidthFromPointer,
   kanbanStatusLabel,
   kanbanTagTone,
-  notifyKanbanAlert,
   readKanbanSheetWidth,
   type KanbanCard,
   type KanbanColumns,
@@ -667,7 +666,6 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
       loadBoard(watched).catch(() => {});
       bumpKanbanHistory();
     });
-    source.addEventListener('alert', event => notifyKanbanAlert((event as MessageEvent).data));
     return () => source.close();
   }, [projectId]);
   const cardRequest = useKanbanCardRequest();

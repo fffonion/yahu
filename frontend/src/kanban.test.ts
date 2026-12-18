@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
-import { applyKanbanDrop, kanbanAddTag, kanbanAlertText, kanbanBoardTags, kanbanCardById, kanbanCardFace, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanHistoryHourAt, kanbanHistoryHourIndex, kanbanHistoryHourLabels, kanbanHistoryHourStart, kanbanHistoryAgo, kanbanHistoryHourStep, kanbanHistoryItemTop, kanbanHistoryNearestIndex, kanbanHistoryPreviewBox, kanbanHistoryRailRatio, kanbanHistoryRatio, kanbanHistoryScrollForTime, kanbanHistoryShowsAgent, kanbanHistoryTicks, kanbanHistoryTimeAt, kanbanHistoryVisibleIndex, kanbanHistoryWidthFromKey, kanbanHistoryWidthFromPointer, kanbanLiveFrame, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, readKanbanHistoryWidth, readKanbanSheetWidth, KANBAN_HISTORY_WINDOW, type KanbanColumns } from './kanban';
+import { applyKanbanDrop, kanbanAddTag, kanbanAlertText, kanbanBoardTags, kanbanCardById, kanbanCardFace, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanHistoryHourAt, kanbanHistoryHourIndex, kanbanHistoryHourLabels, kanbanHistoryHourStart, kanbanHistoryAgo, kanbanHistoryHourStep, kanbanHistoryItemTop, kanbanHistoryNearestIndex, kanbanHistoryPreviewBox, kanbanHistoryRailRatio, kanbanHistoryRatio, kanbanHistoryScrollForTime, kanbanHistoryShowsAgent, kanbanHistoryTicks, kanbanHistoryTimeAt, kanbanHistoryVisibleIndex, kanbanHistoryWidthFromKey, kanbanHistoryWidthFromPointer, kanbanLiveFrame, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, notifyKanbanAlert, kanbanBrowserNotifyEnabled, readKanbanHistoryWidth, readKanbanSheetWidth, KANBAN_BROWSER_NOTIFY_KEY, KANBAN_HISTORY_WINDOW, type KanbanColumns } from './kanban';
 
 describe('kanban board', () => {
   test('labels escalated without the misspelling', () => {
@@ -22,6 +22,32 @@ describe('kanban board', () => {
     expect(kanbanAlertText({ title: 'Ship it', status: 'escalated', project_name: 'Ops' })).toEqual({ title: 'Ship it', body: 'Escalated · Ops' });
     const panel = readFileSync(new URL('./KanbanPanel.tsx', import.meta.url), 'utf8');
     expect(panel).toContain('new EventSource(`/kanban/events?project=${encodeURIComponent(watched)}`)');
+    expect(panel).not.toContain('notifyKanbanAlert');
+    const app = readFileSync(new URL('./App.tsx', import.meta.url), 'utf8');
+    expect(app).toContain("new EventSource('/kanban/events?project=')");
+    expect(app).toContain("t('settings.kanbanNotify')");
+  });
+
+  test('browser notifications default on and stop when the setting is off', () => {
+    expect(kanbanBrowserNotifyEnabled(() => null)).toBe(true);
+    expect(kanbanBrowserNotifyEnabled(() => '0')).toBe(false);
+    const created: string[] = [];
+    const previous = globalThis.Notification;
+    const previousStorage = globalThis.localStorage;
+    const values = new Map<string, string>();
+    globalThis.localStorage = { getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => { values.set(key, value); }, removeItem: (key: string) => { values.delete(key); }, clear() { values.clear(); }, key: () => null, length: 0 } as Storage;
+    globalThis.Notification = class { static permission = 'granted'; constructor(title: string) { created.push(title); } } as unknown as typeof Notification;
+    try {
+      values.set(KANBAN_BROWSER_NOTIFY_KEY, '0');
+      notifyKanbanAlert(JSON.stringify({ kind: 'alert', status: 'done', title: 'Ship', project_name: 'Ops' }));
+      expect(created).toEqual([]);
+      values.delete(KANBAN_BROWSER_NOTIFY_KEY);
+      notifyKanbanAlert(JSON.stringify({ kind: 'alert', status: 'escalated', title: 'Wait', project_name: 'Ops' }));
+      expect(created).toEqual(['Wait']);
+    } finally {
+      globalThis.Notification = previous;
+      globalThis.localStorage = previousStorage;
+    }
   });
 
   test('cross-column pointer drop uses coordinates, not the captured event.target', () => {

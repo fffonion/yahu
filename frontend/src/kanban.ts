@@ -187,7 +187,14 @@ export function kanbanAlertText(event: KanbanLiveEvent) {
   return { title: event.title?.trim() || status, body: project ? `${status} · ${project}` : status };
 }
 
+export const KANBAN_BROWSER_NOTIFY_KEY = 'kanbanBrowserNotify';
+
+export function kanbanBrowserNotifyEnabled(read = () => localStorage.getItem(KANBAN_BROWSER_NOTIFY_KEY)) {
+  try { return read() !== '0'; } catch { return true; }
+}
+
 export function notifyKanbanAlert(raw: string) {
+  if (!kanbanBrowserNotifyEnabled()) return;
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
   let event: KanbanLiveEvent;
   try { event = JSON.parse(raw); } catch { return; }
