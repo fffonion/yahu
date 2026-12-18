@@ -608,7 +608,7 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
     setTagInput('');
   };
 
-  return <main className={`main-panel kanban-main${draft ? ' has-sheet' : ''}`} onPointerUp={onPointerUp}>
+  return <main className={`main-panel kanban-main${draft ? ' has-sheet' : ''}`} style={{ '--kanban-sheet-width': `${sheetWidth}px` } as CSSProperties} onPointerUp={onPointerUp}>
     <header className="chat-header">
       {drawer}
       <div><h1>{t('nav.kanban')}</h1></div>

@@ -220,4 +220,11 @@ describe('kanban board', () => {
     expect(actions).not.toContain('border-radius:999px');
     expect(actions).not.toContain('button[type="submit"]');
   });
+
+  test('the card sheet starts at the title bar instead of below the filters', () => {
+    const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
+    const source = readFileSync(new URL('./KanbanPanel.tsx', import.meta.url), 'utf8');
+    expect(styles).toContain('@media (min-width:761px){.kanban-board-wrap{position:static}.kanban-main.has-sheet .kanban-filters{width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding-right:calc(var(--kanban-sheet-width, 420px) + 12px);flex-wrap:wrap}.kanban-main.has-sheet .kanban-filters input,.kanban-main.has-sheet .kanban-tag-filter{flex:1 1 140px;width:auto;min-width:0}}');
+    expect(source).toContain("return <main className={`main-panel kanban-main${draft ? ' has-sheet' : ''}`} style={{ '--kanban-sheet-width': `${sheetWidth}px` } as CSSProperties}");
+  });
 });
