@@ -307,8 +307,8 @@ export function SubagentProgressStack({ sessionId, beforeTime, showReasoning, sh
     return () => window.clearInterval(timer);
   }, [latestRunning, liveGoal]);
   return <div className="subagent-progress-stack">
-    {showGoal && showTaskList && goal && <SubagentGoalPanel goal={goal} nowSeconds={nowSeconds} collapseToken={collapseToken} />}
-    {showGoal && showTaskList && sessionTodos.length > 0 && <SubagentPlanPanel todos={sessionTodos} collapseToken={collapseToken} />}
+    {showGoal && goal && <SubagentGoalPanel goal={goal} nowSeconds={nowSeconds} collapseToken={collapseToken} />}
+    {showTaskList && sessionTodos.length > 0 && <SubagentPlanPanel todos={sessionTodos} collapseToken={collapseToken} />}
     {showCursorBar && <SubagentProgressCard sessionId={sessionId} beforeTime={beforeTime} showReasoning={showReasoning} showToolCalls={showToolCalls} compact={compact} showGoal={false} showTaskList={showTaskList} standalone tone="cursor" collapseToken={collapseToken} />}
     <SubagentProgressCard sessionId={sessionId} beforeTime={undefined} showReasoning={showReasoning} showToolCalls={showToolCalls} compact={compact} showGoal={false} showTaskList={showTaskList} standalone tone="latest" collapseToken={collapseToken} onSnapshotChange={handleLatestSnapshot} focusSessionId={focusSessionId} />
   </div>;

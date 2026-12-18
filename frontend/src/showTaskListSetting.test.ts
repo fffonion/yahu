@@ -22,13 +22,14 @@ describe('show task list setting', () => {
     expect(translations).toContain("'settings.showTaskList'");
   });
 
-  test('chat passes the switch into the stack and hides goal/plan when off', () => {
+  test('chat passes the switch into the stack and hides only the task list when off', () => {
     const source = app();
     const cardSource = card();
     expect(source).toContain('showTaskList={props.showTaskList}');
     expect(source).toContain('showTaskList={showTaskList}');
-    expect(cardSource).toContain('{showGoal && showTaskList && goal && <SubagentGoalPanel');
-    expect(cardSource).toContain('{showGoal && showTaskList && sessionTodos.length > 0 && <SubagentPlanPanel');
+    expect(cardSource).toContain('{showGoal && goal && <SubagentGoalPanel');
+    expect(cardSource).not.toContain('showTaskList && goal && <SubagentGoalPanel');
+    expect(cardSource).toContain('{showTaskList && sessionTodos.length > 0 && <SubagentPlanPanel');
   });
 
   test('urls carry the todos flag so the backend can skip todo queries', () => {
