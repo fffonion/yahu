@@ -452,12 +452,10 @@ function TurnDetailGroup({ item, showReasoning, assistantName, loadTurnDetails, 
   const detailGroupRef = useRef<HTMLDetailsElement>(null);
   const followLatestRef = useRef(!!item.defaultOpen || forceOpenToken > 0);
   const [error, setError] = useState('');
-  const commentary = item.detail?.commentary || [];
-  const commentaryIds = new Set(commentary.map((message) => message.id));
-  const detailMessages = useMemo(() => {
-    const messages = loadedMessages.length ? visibleChatMessages<ChatMessage>(loadedMessages, showReasoning, true) : item.messages;
-    return messages.filter((message) => !commentaryIds.has(message.id));
-  }, [loadedMessages, item.messages, showReasoning, commentary]);
+  const detailMessages = useMemo(
+    () => (loadedMessages.length ? visibleChatMessages<ChatMessage>(loadedMessages, showReasoning, true) : item.messages),
+    [loadedMessages, item.messages, showReasoning],
+  );
   const detailCount = item.detail?.count ?? detailMessages.length;
   const detailSummary = tf('chat.detailEntries', detailCount);
   const detailAnchorId = String(item.messages[0]?.id || item.id);
@@ -511,7 +509,6 @@ function TurnDetailGroup({ item, showReasoning, assistantName, loadTurnDetails, 
     return () => window.cancelAnimationFrame(frame);
   }, [detailMessages, forceOpenToken, getStreamFollowMode, open]);
   return <>
-    {commentary.map((message) => <MessageView key={`commentary:${message.id}`} message={message} showReasoning={showReasoning} assistantName={assistantName} />)}
     {detailCount > 0 && <details ref={detailGroupRef} className="turn-detail-group" data-message-id={!open ? detailAnchorId : undefined} open={open || forceOpenToken > 0} aria-label={detailSummary} onToggle={(event) => { const nextOpen = event.currentTarget.open; setOpen(nextOpen); if (nextOpen) { setHasOpened(true); loadDetails(); } }}>
       <summary className="turn-detail-summary"><span className="turn-detail-copy">{detailSummary}</span><ChevronRight className="tool-chevron turn-detail-arrow" aria-hidden="true" /></summary>
       <div className="turn-detail-body">

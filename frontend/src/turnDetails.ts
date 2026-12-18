@@ -206,40 +206,24 @@ export function buildTurnDetailItems<T extends MessageVisibilityInput>(
     flushBufferAsMessages();
   };
 
+  const completedFinalAhead = (startIndex: number) => {
+    if (options.openTrailingDetails) return false;
+    for (let cursor = startIndex + 1; cursor < messages.length; cursor += 1) {
+      const next = messages[cursor];
+      if (next.historyGap) return false;
+      if (isSessionStateMessage(next)) continue;
+      if (next.role === 'user' || isCompletedFinalAssistant(next)) return true;
+    }
+    return false;
+  };
+
   const pushDetailGroup = (finalMessage: T, finalIndex: number) => {
     const detail = turnDetailMetadata(finalMessage);
-    if (detail?.timeline?.length) {
-      if (buffer.length) {
-        pushBufferedDetailGroup(
-          bufferedDetailGroupId(finalMessage, finalIndex),
-          finalMessage,
-          finalIndex,
-          undefined,
-          { preserveTurn: true },
-        );
-      }
-      for (const timelineItem of detail.timeline) {
-        if (timelineItem.kind === 'commentary') {
-          const commentaryMessage = timelineItem.message as T;
-          items.push({ kind: 'message', message: commentaryMessage, sourceIndexes: [finalIndex] });
-          activeSegmentBoundaryId = messageId(commentaryMessage, finalIndex);
-          continue;
-        }
-        const { kind: _kind, ...segmentDetail } = timelineItem;
-        const normalizedDetail: TurnDetailMetadata = segmentDetail;
-        pushBufferedDetailGroup(
-          bufferedDetailGroupId(finalMessage, finalIndex, normalizedDetail),
-          finalMessage,
-          finalIndex,
-          normalizedDetail,
-          { preserveTurn: true },
-        );
-      }
-      items.push({ kind: 'message', message: finalMessage, sourceIndexes: [finalIndex] });
-      resetTurn();
-      return;
+    if (buffer.length) {
+      pushBufferedDetailGroup(bufferedDetailGroupId(finalMessage, finalIndex), finalMessage, finalIndex);
+    } else if (detail) {
+      pushBufferedDetailGroup(bufferedDetailGroupId(finalMessage, finalIndex, detail), finalMessage, finalIndex, detail);
     }
-    if (buffer.length || detail) pushBufferedDetailGroup(bufferedDetailGroupId(finalMessage, finalIndex, detail), finalMessage, finalIndex, detail);
     items.push({ kind: 'message', message: finalMessage, sourceIndexes: [finalIndex] });
     resetTurn();
   };
@@ -273,7 +257,12 @@ export function buildTurnDetailItems<T extends MessageVisibilityInput>(
     }
 
     if (message.role === 'user') {
-      flushBufferAsMessages();
+      if (buffer.length) {
+        const last = buffer[buffer.length - 1];
+        pushBufferedDetailGroup(bufferedDetailGroupId(last.message, last.index), last.message, last.index);
+      } else {
+        resetTurn();
+      }
       activeAnchorId = messageId(message, index);
       items.push({ kind: 'message', message, sourceIndexes: [index] });
       return;
@@ -287,6 +276,11 @@ export function buildTurnDetailItems<T extends MessageVisibilityInput>(
     }
 
     if (isAssistantToolPreludeMessage(message)) {
+      if (completedFinalAhead(index)) {
+        if (!activeAnchorId) activeAnchorId = ROOTLESS_ANCHOR_ID;
+        buffer.push({ message, index });
+        return;
+      }
       if (buffer.length) {
         const last = buffer[buffer.length - 1];
         const keepOpen = !!options.openTrailingDetails;

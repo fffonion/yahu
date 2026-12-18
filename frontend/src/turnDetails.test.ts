@@ -12,37 +12,31 @@ const secondTool: Msg = { id: 't2', role: 'tool', content: '{"verified":true}', 
 const final: Msg = { id: 'a2', role: 'assistant', content: 'final answer' };
 
 describe('turn detail grouping', () => {
-  test('groups tool rows while keeping assistant commentary visible before the final answer', () => {
+  test('folds assistant commentary into the detail group once the final answer arrives', () => {
     const items = buildTurnDetailItems([user, prelude, tool, final]);
 
-    expect(items.map((item) => item.kind)).toEqual(['message', 'message', 'detailGroup', 'message']);
-    expect(items[2]).toMatchObject({ kind: 'detailGroup', id: 'turn-details:u1' });
-    if (items[2].kind !== 'detailGroup') throw new Error('expected detail group');
-    expect(items[2].messages.map((message) => message.id)).toEqual(['t1']);
-    expect(items[2].sourceIndexes).toEqual([2]);
+    expect(items.map((item) => item.kind)).toEqual(['message', 'detailGroup', 'message']);
+    expect(items[0]).toMatchObject({ kind: 'message', message: { id: 'u1' } });
+    expect(items[1]).toMatchObject({ kind: 'detailGroup', id: 'turn-details:u1' });
+    if (items[1].kind !== 'detailGroup') throw new Error('expected detail group');
+    expect(items[1].messages.map((message) => message.id)).toEqual(['a1', 't1']);
+    expect(items[2]).toMatchObject({ kind: 'message', message: { id: 'a2' } });
   });
 
-  test('keeps assistant tool-call commentary outside the tool detail group', () => {
+  test('keeps assistant tool-call commentary inside the completed detail group', () => {
     const items = buildTurnDetailItems([user, prelude, tool, final]);
 
-    expect(items.map((item) => item.kind)).toEqual(['message', 'message', 'detailGroup', 'message']);
-    if (items[1].kind !== 'message') throw new Error('expected visible commentary');
-    expect(items[1].message.id).toBe('a1');
-    if (items[2].kind !== 'detailGroup') throw new Error('expected detail group');
-    expect(items[2].messages.map((message) => message.id)).toEqual(['t1']);
+    expect(items.map((item) => item.kind)).toEqual(['message', 'detailGroup', 'message']);
+    if (items[1].kind !== 'detailGroup') throw new Error('expected detail group');
+    expect(items[1].messages.map((message) => message.id)).toEqual(['a1', 't1']);
   });
 
-  test('interleaves visible assistant commentary with each completed tool detail segment', () => {
+  test('folds every completed tool segment into one detail group', () => {
     const items = buildTurnDetailItems([user, prelude, tool, secondPrelude, secondTool, final]);
 
-    expect(items.map((item) => item.kind)).toEqual(['message', 'message', 'detailGroup', 'message', 'detailGroup', 'message']);
-    expect(items[1]).toMatchObject({ kind: 'message', message: { id: 'a1' } });
-    expect(items[2]).toMatchObject({ kind: 'detailGroup' });
-    expect(items[3]).toMatchObject({ kind: 'message', message: { id: 'a3' } });
-    expect(items[4]).toMatchObject({ kind: 'detailGroup' });
-    if (items[2].kind !== 'detailGroup' || items[4].kind !== 'detailGroup') throw new Error('expected interleaved detail groups');
-    expect(items[2].messages.map((message) => message.id)).toEqual(['t1']);
-    expect(items[4].messages.map((message) => message.id)).toEqual(['t2']);
+    expect(items.map((item) => item.kind)).toEqual(['message', 'detailGroup', 'message']);
+    if (items[1].kind !== 'detailGroup') throw new Error('expected detail group');
+    expect(items[1].messages.map((message) => message.id)).toEqual(['a1', 't1', 'a3', 't2']);
   });
 
   test('normalizes completed tool-call commentary from skeleton metadata', () => {
@@ -88,11 +82,8 @@ describe('turn detail grouping', () => {
     }, 'fallback');
 
     const items = buildTurnDetailItems([user, skeletonFinal]);
-    expect(items.map((item) => item.kind)).toEqual(['message', 'message', 'detailGroup', 'message', 'detailGroup', 'message']);
-    expect(items[1]).toMatchObject({ kind: 'message', message: { id: 'a1' } });
-    expect(items[2]).toMatchObject({ kind: 'detailGroup', detail: { count: 1, afterId: 'a1', beforeId: 'a3' } });
-    expect(items[3]).toMatchObject({ kind: 'message', message: { id: 'a3' } });
-    expect(items[4]).toMatchObject({ kind: 'detailGroup', detail: { count: 1, afterId: 'a3', beforeId: 'a2' } });
+    expect(items.map((item) => item.kind)).toEqual(['message', 'detailGroup', 'message']);
+    expect(items[1]).toMatchObject({ kind: 'detailGroup', detail: { count: 2 } });
   });
 
   test('creates a lazy detail group from skeleton metadata without preloaded detail messages', () => {
@@ -134,6 +125,16 @@ describe('turn detail grouping', () => {
     expect(items[2].messages.map((message) => message.id)).toEqual(['t1']);
   });
 
+  test('folds a closed tool prelude into the detail once the next user turn arrives', () => {
+    const nextUser: Msg = { id: 'u2', role: 'user', content: 'next question' };
+    const items = buildTurnDetailItems([user, prelude, tool, secondPrelude, secondTool, nextUser]);
+
+    expect(items.map((item) => item.kind)).toEqual(['message', 'detailGroup', 'message']);
+    if (items[1].kind !== 'detailGroup') throw new Error('expected closed detail group');
+    expect(items[1].messages.map((message) => message.id)).toEqual(['a1', 't1', 'a3', 't2']);
+    expect(items[2]).toMatchObject({ kind: 'message', message: { id: 'u2' } });
+  });
+
   test('wraps blank tool-only details before the next user when a history page cuts off the final answer', () => {
     const truncatedTool = { ...tool, id: 't-truncated', content: '' };
     const secondTruncatedTool = { ...secondTool, id: 't-second-truncated', content: '' };
@@ -149,9 +150,9 @@ describe('turn detail grouping', () => {
   test('completed final-answer detail groups stay closed by default', () => {
     const items = buildTurnDetailItems([user, prelude, tool, final]);
 
-    expect(items[2]).toMatchObject({ kind: 'detailGroup', id: 'turn-details:u1' });
-    if (items[2].kind !== 'detailGroup') throw new Error('expected completed detail group');
-    expect(items[2].defaultOpen).toBeUndefined();
+    expect(items[1]).toMatchObject({ kind: 'detailGroup', id: 'turn-details:u1' });
+    if (items[1].kind !== 'detailGroup') throw new Error('expected completed detail group');
+    expect(items[1].defaultOpen).toBeUndefined();
   });
 
   test('keeps the same detail-group identity when a streaming turn completes', () => {
@@ -160,7 +161,7 @@ describe('turn detail grouping', () => {
     const completedItems = buildTurnDetailItems([user, prelude, tool, final]);
 
     expect(streamingItems[2]).toMatchObject({ kind: 'detailGroup', id: 'turn-details:u1', defaultOpen: true });
-    expect(completedItems[2]).toMatchObject({ kind: 'detailGroup', id: 'turn-details:u1' });
+    expect(completedItems[1]).toMatchObject({ kind: 'detailGroup', id: 'turn-details:u1' });
   });
 
   test('keeps the mounted rootless detail identity when history later restores its user anchor', () => {
@@ -221,7 +222,7 @@ describe('turn detail grouping', () => {
 
     expect(blocks).toHaveLength(1);
     expect(blocks[0].items.map((item) => item.kind)).toEqual([
-      'message', 'message', 'detailGroup', 'message', 'sessionState', 'message', 'detailGroup', 'message',
+      'message', 'detailGroup', 'message', 'sessionState', 'detailGroup', 'message',
     ]);
   });
 
@@ -250,11 +251,11 @@ describe('turn detail grouping', () => {
     };
     const items = buildTurnDetailItems([user, prelude, tool, state, final]);
 
-    expect(items.map((item) => item.kind)).toEqual(['message', 'message', 'detailGroup', 'sessionState', 'message']);
-    expect(items[3]).toMatchObject({ kind: 'sessionState', id: 'session-state:state1', message: state });
+    expect(items.map((item) => item.kind)).toEqual(['message', 'detailGroup', 'sessionState', 'message']);
+    expect(items[2]).toMatchObject({ kind: 'sessionState', id: 'session-state:state1', message: state });
     const blocks = buildDesktopTurnBlocks(items);
     expect(blocks).toHaveLength(1);
-    expect(blocks[0].items.map((item) => item.kind)).toEqual(['message', 'message', 'detailGroup', 'sessionState', 'message']);
+    expect(blocks[0].items.map((item) => item.kind)).toEqual(['message', 'detailGroup', 'sessionState', 'message']);
   });
 
   test('keeps streaming details expanded in the same framed turn after session state', () => {
@@ -271,7 +272,7 @@ describe('turn detail grouping', () => {
     expect(details).toMatchObject({ kind: 'detailGroup', defaultOpen: true });
   });
 
-  test('keeps bracketed tool output grouped while assistant pre-tool context stays visible', () => {
+  test('folds bracketed tool output with the assistant prelude once the final answer arrives', () => {
     const skippedTool: Msg = {
       id: 't-skipped',
       role: 'tool',
@@ -280,11 +281,9 @@ describe('turn detail grouping', () => {
     };
     const items = buildTurnDetailItems([user, prelude, skippedTool, tool, final]);
 
-    expect(items.map((item) => item.kind)).toEqual(['message', 'message', 'detailGroup', 'message']);
-    if (items[1].kind !== 'message') throw new Error('expected visible commentary');
-    expect(items[1].message.content).toBe('I will inspect');
-    if (items[2].kind !== 'detailGroup') throw new Error('expected one detail group');
-    expect(items[2].messages.map((message) => message.id)).toEqual(['t-skipped', 't1']);
+    expect(items.map((item) => item.kind)).toEqual(['message', 'detailGroup', 'message']);
+    if (items[1].kind !== 'detailGroup') throw new Error('expected one detail group');
+    expect(items[1].messages.map((message) => message.id)).toEqual(['a1', 't-skipped', 't1']);
   });
 
   test('places a standalone session state before the following user turn without affecting its frame', () => {
@@ -355,20 +354,20 @@ describe('turn detail grouping', () => {
     const nextFinal: Msg = { id: 'a4', role: 'assistant', content: 'second final' };
     const items = buildTurnDetailItems([user, prelude, tool, final, nextPrelude, nextTool, nextFinal]);
 
-    expect(items.map((item) => item.kind)).toEqual(['message', 'message', 'detailGroup', 'message', 'message', 'detailGroup', 'message']);
-    expect(items[5]).toMatchObject({ kind: 'detailGroup', id: 'turn-details:rootless:t2' });
-    if (items[5].kind !== 'detailGroup') throw new Error('expected second detail group');
-    expect(items[5].messages.map((message) => message.id)).toEqual(['t2']);
+    expect(items.map((item) => item.kind)).toEqual(['message', 'detailGroup', 'message', 'detailGroup', 'message']);
+    expect(items[3]).toMatchObject({ kind: 'detailGroup', id: 'turn-details:rootless:a3' });
+    if (items[3].kind !== 'detailGroup') throw new Error('expected second detail group');
+    expect(items[3].messages.map((message) => message.id)).toEqual(['a3', 't2']);
   });
 
   test('folds a trailing rootless tool segment at the loaded history window boundary', () => {
     const trailingTool: Msg = { id: 't2', role: 'tool', content: '{"ok":2}', toolName: 'terminal' };
     const items = buildTurnDetailItems([user, prelude, tool, final, trailingTool]);
 
-    expect(items.map((item) => item.kind)).toEqual(['message', 'message', 'detailGroup', 'detailGroup', 'message']);
-    expect(items[3]).toMatchObject({ kind: 'detailGroup', id: 'turn-details:rootless:t2' });
-    if (items[3].kind !== 'detailGroup') throw new Error('expected trailing detail group');
-    expect(items[3].messages.map((message) => message.id)).toEqual(['t2']);
+    expect(items.map((item) => item.kind)).toEqual(['message', 'detailGroup', 'detailGroup', 'message']);
+    expect(items[2]).toMatchObject({ kind: 'detailGroup', id: 'turn-details:rootless:t2' });
+    if (items[2].kind !== 'detailGroup') throw new Error('expected trailing detail group');
+    expect(items[2].messages.map((message) => message.id)).toEqual(['t2']);
   });
 
   test('selects only the latest incomplete or streaming turn detail for forced expansion', () => {
@@ -391,7 +390,7 @@ describe('turn detail grouping', () => {
     const blocks = buildDesktopTurnBlocks([...first, ...second]);
 
     expect(blocks).toHaveLength(2);
-    expect(blocks[0].items.map((item) => item.kind)).toEqual(['message', 'message', 'detailGroup', 'message']);
+    expect(blocks[0].items.map((item) => item.kind)).toEqual(['message', 'detailGroup', 'message']);
     expect(blocks[0].sourceIndexes).toEqual([0, 1, 2, 3]);
     expect(blocks[1].items.map((item) => item.kind)).toEqual(['message', 'detailGroup']);
     expect(blocks[1].items[1]).toMatchObject({ kind: 'detailGroup', id: 'turn-details:u2', defaultOpen: true });
