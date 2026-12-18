@@ -223,6 +223,8 @@ describe('kanban board', () => {
     expect(panel).toContain("tf('kanban.ago', kanbanHistoryAgo(item.created_at, now))");
     expect(panel).toContain('kanbanHistoryAgo(createdAt, now, 1)');
     expect(styles).toContain('grid-template-columns:minmax(0,1fr) 64px');
+    expect(styles).toContain('.kanban-history-list{min-height:0;overflow:auto;padding:0 8px 16px;scrollbar-width:none}');
+    expect(styles).toContain('.kanban-history-list::-webkit-scrollbar{display:none}');
     expect(panel).toContain('node.scrollTo({ top: items[index].top, behavior: \'smooth\' })');
     expect(panel).toContain('created_at >= now - KANBAN_HISTORY_WINDOW');
     expect(panel).not.toContain('?at=${hour + 3599}');
