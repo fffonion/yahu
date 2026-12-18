@@ -168,7 +168,7 @@ describe('kanban board', () => {
     expect(styles).toContain('.kanban-board{display:grid;grid-template-columns:repeat(6,280px);');
     expect(styles).not.toContain('grid-template-columns:repeat(6,minmax(180px,1fr))');
     expect(styles).toContain('.kanban-board{grid-template-columns:1fr;grid-auto-rows:max-content;align-items:start;');
-    expect(styles).toContain('.kanban-column{min-width:0;min-height:0;height:auto;overflow:hidden}.kanban-card{touch-action:pan-y}');
+    expect(styles).toContain('.kanban-column{min-width:0;min-height:0;height:auto;overflow:hidden}.kanban-column[data-status="in_progress"]{order:1}.kanban-column[data-status="in_review"]{order:2}.kanban-column[data-status="todo"]{order:3}.kanban-column[data-status="done"]{order:4}.kanban-column{order:5}.kanban-card{touch-action:pan-y}');
     expect(panel).toContain('if (!kanbanPointerDrags(event.pointerType)) return;');
     expect(panel).toContain('onClick={() => requestKanbanCard(item.card_id)}');
     expect(panel).toContain('kanbanCardById');
