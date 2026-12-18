@@ -222,7 +222,8 @@ describe('kanban board', () => {
     expect(panel).toContain('className="kanban-history-card" role="note"');
     expect(panel).toContain('<p>{preview.body}</p>');
     expect(panel).not.toContain('kanban-history-card" role="note" style={{ top: preview.top, left: preview.left }}><textarea');
-    expect(styles).toContain('.kanban-history-card p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.45}');
+    expect(styles).toContain('.kanban-history-card strong{font-size:16px;font-weight:650;line-height:1.35;padding-bottom:8px;border-bottom:1px solid color-mix(in srgb,var(--text) 35%,transparent)}');
+    expect(styles).toContain('.kanban-history-card p{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;line-height:1.45;color:color-mix(in srgb,var(--text) 70%,transparent)}');
     expect(styles).not.toContain('.kanban-history-card p{height:');
     expect(styles).not.toContain('.kanban-history-card textarea');
   });
