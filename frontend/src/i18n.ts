@@ -504,6 +504,7 @@ const translations: Record<string, Record<string, string>> = {
   'kanban.delete': { en: 'Delete', 'zh-CN': '删除', 'zh-TW': '刪除', ja: '削除' },
   'kanban.viewSession': { en: 'View session', 'zh-CN': '查看会话', 'zh-TW': '查看會話', ja: 'セッションを見る' },
   'kanban.viewSubagent': { en: 'View subagent', 'zh-CN': '查看子代理', 'zh-TW': '查看子代理', ja: 'サブエージェントを見る' },
+  'kanban.subagentTranscript': { en: 'Subagent transcript', 'zh-CN': '子代理对话', 'zh-TW': '子代理對話', ja: 'サブエージェントの会話' },
   'kanban.delegationMissing': { en: 'This card has no delegation id.', 'zh-CN': '这张卡片没有 delegation id。', 'zh-TW': '這張卡片沒有 delegation id。', ja: 'このカードには delegation id がありません。' },
   'kanban.deleteConfirm': { en: 'Delete this card?', 'zh-CN': '删除这张卡片？', 'zh-TW': '刪除這張卡片？', ja: 'このカードを削除しますか？' },
   'kanban.deleteProject': { en: 'Delete project', 'zh-CN': '删除项目', 'zh-TW': '刪除專案', ja: 'プロジェクトを削除' },

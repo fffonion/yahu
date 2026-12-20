@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { Bot, ChevronLeft, Columns3, MessageSquare, Pencil, Plus, Trash2, X } from 'lucide-react';
 import { t, tf } from './i18n';
 import { pushHashRoute } from './hashRoute';
-import { SubagentProgressStack } from './SubagentProgressCard';
+import { KanbanSubagentTranscriptPanel } from './KanbanSubagentTranscript';
 import {
   KANBAN_SHEET_MAX,
   KANBAN_SHEET_MIN,
@@ -788,7 +788,7 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
   const [dragOffset, setDragOffset] = useState({ x: 0, y: 0 });
   const [dropStatus, setDropStatus] = useState<string | null>(null);
   const [cardMenu, setCardMenu] = useState<{ x: number; y: number; id: string; saId: string } | null>(null);
-  const [subagentView, setSubagentView] = useState<{ sessionId: string; focusSessionId?: string } | null>(null);
+  const [subagentView, setSubagentView] = useState<{ sessionId: string } | null>(null);
   const [cardNotice, setCardNotice] = useState('');
   const [titleQuery, setTitleQuery] = useState('');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
@@ -917,8 +917,8 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
   const openCardSubagent = async (saId: string) => {
     try {
       const link = await loadCardDelegation(saId);
-      if (!link.session_id) throw new Error(t('kanban.delegationMissing'));
-      setSubagentView({ sessionId: link.session_id, focusSessionId: link.subagent_session_id || undefined });
+      if (!link.subagent_session_id) throw new Error(t('kanban.delegationMissing'));
+      setSubagentView({ sessionId: link.subagent_session_id });
     } catch (err) {
       const message = err instanceof Error ? err.message : '';
       setCardNotice(!message || message === 'delegation not found' ? t('kanban.delegationMissing') : message);
@@ -1069,13 +1069,13 @@ export function KanbanPanel({ setStatus, requestConfirm, drawer }: { setStatus: 
           <button type="submit">{t('dialog.save')}</button>
         </div>
       </form>}
-      {subagentView && <aside className="kanban-sheet kanban-subagent-sheet" role="dialog" aria-label={t('subagents.title')} style={{ '--kanban-sheet-width': `${sheetWidth}px` } as CSSProperties}>
+      {subagentView && <aside className="kanban-sheet kanban-subagent-sheet" role="dialog" aria-label={t('kanban.subagentTranscript')} style={{ '--kanban-sheet-width': `${sheetWidth}px` } as CSSProperties}>
         <button type="button" className="kanban-sheet-resize" role="separator" aria-orientation="vertical" aria-label={t('kanban.resize')} aria-valuemin={KANBAN_SHEET_MIN} aria-valuemax={KANBAN_SHEET_MAX} aria-valuenow={sheetWidth} onPointerDown={onResizeDown} onPointerMove={onResizeMove} onPointerUp={onResizeUp} onKeyDown={onResizeKey} />
         <div className="kanban-sheet-head">
-          <strong>{t('subagents.title')}</strong>
+          <strong>{t('kanban.subagentTranscript')}</strong>
           <button type="button" aria-label={t('dialog.cancel')} onClick={() => setSubagentView(null)}>×</button>
         </div>
-        <SubagentProgressStack sessionId={subagentView.sessionId} beforeTime={undefined} showReasoning showToolCalls compact={false} collapseToken={0} focusSessionId={subagentView.focusSessionId} showGoal={false} />
+        <KanbanSubagentTranscriptPanel sessionId={subagentView.sessionId} />
       </aside>}
       </div>
     </div>

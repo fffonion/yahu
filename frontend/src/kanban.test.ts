@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import { applyKanbanDrop, kanbanAddTag, kanbanAlertText, kanbanBoardTags, kanbanCardById, kanbanCardFace, kanbanCardMatches, kanbanCardSaId, kanbanColumnAtPointer, kanbanColumnFromRects, kanbanColumnsAfterDelta, kanbanColumnsAfterPersist, kanbanCreatedProject, kanbanDragOpensEditor, kanbanEditorDraft, kanbanHistoryHourAt, kanbanHistoryHourIndex, kanbanHistoryHourLabels, kanbanHistoryHourStart, kanbanHistoryAgo, kanbanHistoryHourStep, kanbanHistoryItemTop, kanbanHistoryNearestIndex, kanbanHistoryPreviewBox, kanbanHistoryRailRatio, kanbanHistoryRatio, kanbanHistoryScrollForTime, kanbanHistoryShowsAgent, shouldCloseKanbanHistoryAfterSelection, kanbanHistoryTicks, kanbanHistoryTimeAt, kanbanHistoryVisibleIndex, kanbanHistoryWidthFromKey, kanbanHistoryWidthFromPointer, kanbanLiveFrame, kanbanRemoveTag, kanbanSelectedProject, kanbanSheetWidthFromKey, kanbanSheetWidthFromPointer, kanbanStatusLabel, kanbanTagTone, notifyKanbanAlert, kanbanBrowserNotifyEnabled, readKanbanHistoryWidth, readKanbanSheetWidth, KANBAN_BROWSER_NOTIFY_KEY, KANBAN_HISTORY_WINDOW, type KanbanColumns } from './kanban';
 
 describe('kanban board', () => {
@@ -334,7 +336,7 @@ describe('kanban board', () => {
     expect(source).toContain("kanbanJson(`/kanban/projects/${id}`, { method: 'PATCH', body: JSON.stringify({ name }) })");
   });
 
-  test('card menu opens the session and reuses the subagent stack', () => {
+  test('card menu keeps its session and subagent actions', () => {
     const source = readFileSync(new URL('./KanbanPanel.tsx', import.meta.url), 'utf8');
     const menu = source.slice(source.indexOf('cardMenu &&'), source.indexOf('cardNotice &&'));
     const viewSession = menu.indexOf("t('kanban.viewSession')");
@@ -345,9 +347,7 @@ describe('kanban board', () => {
     expect(remove).toBeGreaterThan(viewSubagent);
     expect(source).toContain('kanbanDelegationUrl(saId)');
     expect(source).toContain("pushHashRoute(window.history, window.location.hash, { mode: 'chat', sessionId: link.session_id })");
-    expect(source).toContain('<SubagentProgressStack');
     expect(source).toContain('setCardNotice');
-    expect(source).not.toContain('function SubagentTranscript');
   });
 
   test('review count dots pulse when the count is positive', () => {
@@ -372,20 +372,39 @@ describe('kanban board', () => {
     expect(actions).not.toContain('button[type="submit"]');
   });
 
-  test('the card sheet keeps the filters at their normal width', () => {
+  test('the sheet aligns with the stage and reserves filter space without growing controls', () => {
     const styles = readFileSync(new URL('./styles.css', import.meta.url), 'utf8');
     const source = readFileSync(new URL('./KanbanPanel.tsx', import.meta.url), 'utf8');
-    // The sheet anchors to the board area (below the filters), so opening it
-    // must not shrink or reflow the search and tag filter controls.
-    expect(styles).toContain('@media (min-width:761px){.kanban-board-wrap{position:relative}.kanban-main.has-sheet .kanban-filters{padding-right:16px;flex-wrap:nowrap}.kanban-main.has-sheet .kanban-filters input{flex:0 1 220px;width:220px}.kanban-main.has-sheet .kanban-tag-filter{flex:0 1 220px;min-width:160px}}');
-    expect(styles).not.toContain('padding-right:calc(var(--kanban-sheet-width, 420px) + 12px)');
+    expect(styles).toContain('@media (min-width:761px){.kanban-board-wrap{position:static}.kanban-main.has-sheet .kanban-filters{width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding-right:calc(var(--kanban-sheet-width, 420px) + 12px);flex-wrap:wrap}.kanban-main.has-sheet .kanban-filters input{flex:0 1 220px;width:220px}.kanban-main.has-sheet .kanban-tag-filter{flex:0 1 220px;min-width:160px}}');
     expect(source).toContain("return <main className={`main-panel kanban-main${draft || subagentView ? ' has-sheet' : ''}`} style={{ '--kanban-sheet-width': `${sheetWidth}px` } as CSSProperties}");
   });
 
-  test('right-click subagent view uses the sheet and hides the goal and plan', () => {
+  test('right-click subagent view reuses the shared chat transcript without progress or task chrome', () => {
     const source = readFileSync(new URL('./KanbanPanel.tsx', import.meta.url), 'utf8');
-    expect(source).toContain('kanban-sheet kanban-subagent-sheet');
-    expect(source).toContain('showGoal={false}');
+    expect(source).toContain("import { KanbanSubagentTranscriptPanel } from './KanbanSubagentTranscript'");
+    expect(source).toContain('<KanbanSubagentTranscriptPanel sessionId={subagentView.sessionId} />');
+    expect(source).not.toContain('SubagentProgressStack');
     expect(source).not.toContain('dialog-card kanban-subagent-dialog');
+    expect(source).toContain("<strong>{t('kanban.subagentTranscript')}</strong>");
+  });
+
+  test('the shared transcript renderer shows child messages without progress or task rows', async () => {
+    const module = await import('./KanbanSubagentTranscript').catch(() => null);
+    expect(module).not.toBeNull();
+    if (!module) return;
+    const markup = renderToStaticMarkup(createElement(module.KanbanSubagentTranscript, {
+      messages: [
+        { id: 'fixture-user', role: 'user', content: 'Synthetic child prompt' },
+        { id: 'fixture-assistant', role: 'assistant', content: 'Synthetic child reply', model: 'fixture-model' },
+      ],
+      loading: false,
+      error: false,
+    }));
+    expect(markup).toContain('Synthetic child prompt');
+    expect(markup).toContain('Synthetic child reply');
+    expect(markup).toContain('msg-row user');
+    expect(markup).toContain('msg-row assistant');
+    expect(markup).not.toContain('subagent-progress');
+    expect(markup).not.toContain('subagent-plan');
   });
 });
