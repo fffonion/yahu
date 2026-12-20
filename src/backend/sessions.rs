@@ -3075,9 +3075,6 @@ fn fetch_local_user_nav_messages(
     }
     let message_filter = local_message_history_filter(&conn)?;
     let mut prefix_lengths = Vec::with_capacity(entries.len());
-    let mut seen = HashSet::new();
-    let mut total = 0usize;
-
     for (index, entry) in entries.iter().enumerate() {
         let prefix_len = if index > 0 && entries[index - 1].compression_ended() {
             local_nav_entry_compression_prefix_len(&conn, message_filter, &entry.id)?
@@ -3085,24 +3082,17 @@ fn fetch_local_user_nav_messages(
             0
         };
         prefix_lengths.push(prefix_len);
-        let sql = format!(
-            "SELECT id FROM messages WHERE {message_filter} AND session_id = ?1 ORDER BY timestamp, id"
-        );
-        let mut statement = conn.prepare(&sql)?;
-        let rows = statement.query_map([entry.id.as_str()], |row| row.get::<_, i64>(0))?;
-        for (row_index, row) in rows.enumerate() {
-            let id = row?;
-            if row_index >= prefix_len && seen.insert(id) {
-                total += 1;
-            }
-        }
     }
 
-    seen.clear();
+    let mut seen = HashSet::new();
+    let mut total = 0usize;
     let mut accumulator = LocalUserNavAccumulator::default();
     for (entry_index, entry) in entries.iter().enumerate() {
+        // Only the first 160 bytes of content are ever used by nav_text_excerpt
+        // (160 for user messages, 96 for assistant previews). Bounding it here
+        // avoids reading and sorting full message bodies on large sessions.
         let sql = format!(
-            "SELECT id, role, CASE WHEN role IN ('user', 'assistant') THEN content END, timestamp \
+            "SELECT id, role, CASE WHEN role IN ('user', 'assistant') THEN substr(content, 1, 160) END, timestamp \
              FROM messages WHERE {message_filter} AND session_id = ?1 ORDER BY timestamp, id"
         );
         let mut statement = conn.prepare(&sql)?;
@@ -3119,6 +3109,7 @@ fn fetch_local_user_nav_messages(
             if row_index < prefix_lengths[entry_index] || !seen.insert(row.id) {
                 continue;
             }
+            total += 1;
             accumulator.push(row);
         }
     }

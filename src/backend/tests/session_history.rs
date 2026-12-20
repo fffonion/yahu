@@ -7,6 +7,23 @@
     }
 
     #[test]
+    fn user_nav_scan_reads_bounded_content_without_repeating_the_full_scan() {
+        let source = include_str!("../sessions.rs");
+        let start = source.find("fn fetch_local_user_nav_messages").unwrap();
+        let end = source[start..].find("\nasync fn chat_user_nav").unwrap() + start;
+        let body = &source[start..end];
+        assert!(
+            body.contains("substr(content, 1, 160)"),
+            "user-nav must read only the excerpt prefix, not full message content"
+        );
+        assert_eq!(
+            body.matches("SELECT id, role").count(),
+            1,
+            "user-nav must scan the session messages once, not once per lineage entry"
+        );
+    }
+
+    #[test]
     fn compact_user_nav_preserves_indices_and_assistant_previews() {
         let messages = vec![
             serde_json::json!({"id": 1, "role": "session_meta", "content": "meta", "timestamp": 1.0}),

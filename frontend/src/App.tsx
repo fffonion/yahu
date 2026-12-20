@@ -9,7 +9,7 @@ import { errorMessage, isAbortError } from './errorMessage';
 import { captureElementPng, deliverSnapshot, snapshotFileName } from './chartSnapshot';
 import { formatFileSize } from './formatFileSize';
 import { createStreamAnimator } from './streamAnimator';
-import { currentModelDisplayOption, modelMenuLabel, modelTriggerLabel, orderedModelOptions, providerDisplayName } from './modelDisplay';
+import { currentModelDisplayOption, modelMenuLabel, modelTriggerLabel, orderedModelOptionsCached, providerDisplayName } from './modelDisplay';
 import { latestMessageProviderForModel, resolvePreferredModelProvider as resolveModelProvider, selectModelOption } from './modelContext';
 import { ChatTranscript, type ChatMessage, type ChatTurnMetrics } from './ChatTranscript';
 import { ReviewPane } from './ReviewPane';
@@ -4492,7 +4492,7 @@ function ChatMain(props: ChatMainProps) {
   const exactCurrentOption = currentModel ? findModelOption(props.models, currentModel, sessionProvider) : undefined;
   const currentOption = currentModel && !exactCurrentOption ? currentModelDisplayOption(currentModel, props.models, sessionProvider) : undefined;
   const currentModelOption = exactCurrentOption || currentOption;
-  const modelOptions = orderedModelOptions(currentOption ? [currentOption, ...props.models] : props.models, currentModel, sessionProvider);
+  const modelOptions = orderedModelOptionsCached(props.models, currentModel, sessionProvider, currentOption);
   const effortOptions = REASONING_EFFORTS.map((x) => ({ id: x, label: x }));
   const visibleMessages = useMemo(() => visibleChatMessages<ChatMessage>(props.messages, props.showReasoning, props.showToolCalls), [props.messages, props.showReasoning, props.showToolCalls]);
   const primaryActionIsStop = props.streaming && !props.input.trim();
