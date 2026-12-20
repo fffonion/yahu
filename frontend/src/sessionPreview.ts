@@ -40,3 +40,13 @@ export function latestSessionPreviewFromMessages(messages: SessionPreviewMessage
   }
   return '';
 }
+
+export function liveSessionPreviewForRow(
+  rowSessionId: string,
+  activeSessionId: string,
+  streamingSessionId: string,
+  messages: SessionPreviewMessage[],
+) {
+  if (!rowSessionId || rowSessionId !== activeSessionId || rowSessionId !== streamingSessionId) return '';
+  return latestSessionPreviewFromMessages(messages);
+}

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { compactSessionPreview, latestSessionPreviewFromMessages, sessionPreviewForDisplay } from './sessionPreview';
+import { compactSessionPreview, latestSessionPreviewFromMessages, liveSessionPreviewForRow, sessionPreviewForDisplay } from './sessionPreview';
 
 const newline = String.fromCharCode(10);
 
@@ -72,5 +72,17 @@ describe('session sidebar live preview', () => {
 
   test('keeps bracketed text that is not at the start', () => {
     expect(compactSessionPreview('消息 [保留]')).toBe('消息 [保留]');
+  });
+
+  test('does not publish a previous session stream into another session row', () => {
+    expect(liveSessionPreviewForRow('typescript', 'kfc', 'typescript', [
+      { role: 'assistant', content: 'KFC session response' },
+    ])).toBe('');
+  });
+
+  test('uses live messages for the active row that owns the stream', () => {
+    expect(liveSessionPreviewForRow('typescript', 'typescript', 'typescript', [
+      { role: 'assistant', content: 'typescript session response' },
+    ])).toBe('typescript session response');
   });
 });

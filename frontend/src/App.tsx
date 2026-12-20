@@ -15,7 +15,7 @@ import { ChatTranscript, type ChatMessage, type ChatTurnMetrics } from './ChatTr
 import { ReviewPane } from './ReviewPane';
 import { startVisiblePolling } from './visiblePolling';
 import { sessionDisplayTitle, sessionHeaderTimes } from './sessionTime';
-import { latestSessionPreviewFromMessages, sessionPreviewForDisplay } from './sessionPreview';
+import { latestSessionPreviewFromMessages, liveSessionPreviewForRow, sessionPreviewForDisplay } from './sessionPreview';
 import { highlightSourceText } from './syntaxHighlight';
 import { buildHashRoute, getCurrentHashRoute, pushHashRoute, replaceHashRoute, type HashRoute } from './hashRoute';
 import { applyKanbanBoardEvent, bumpKanbanHistory, currentKanbanProjectId, KanbanHistoryAside, KanbanPanel, KanbanSidebar, refreshKanbanBoard, useKanbanHistoryChrome } from './KanbanPanel';
@@ -1209,7 +1209,7 @@ export default function App() {
       const list = filterPinnedCanonicalAliases(rawList, sessionCanonicalAliasesRef.current, migratedPins);
       setSessions((old) => list.map((rawSession) => {
         const session = applyRenamedSessionTitleOverride(rawSession);
-        const livePreview = streamingSessionIdRef.current === session.id ? latestSessionPreviewFromMessages(messagesRef.current) : '';
+        const livePreview = liveSessionPreviewForRow(session.id, activeSessionIdRef.current, streamingSessionIdRef.current, messagesRef.current);
         const sessionForList = livePreview ? { ...session, preview: livePreview } : session;
         return sessionWithPreservedMessageCount(sessionForList, old.find((existing) => existing.id === session.id));
       }));

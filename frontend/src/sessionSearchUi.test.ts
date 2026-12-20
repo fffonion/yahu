@@ -92,7 +92,7 @@ describe('session search and composer session model UI', () => {
 
   test('active session sidebar preview is only changed by frontend during live streaming', () => {
     const app = source();
-    expect(app).toContain("import { latestSessionPreviewFromMessages, sessionPreviewForDisplay } from './sessionPreview';");
+    expect(app).toContain("import { latestSessionPreviewFromMessages, liveSessionPreviewForRow, sessionPreviewForDisplay } from './sessionPreview';");
     expect(app).toContain('if (streamingSessionId !== activeSessionId) return;');
     expect(app).toContain('const activePreview = latestSessionPreviewFromMessages(messages);');
     expect(app).toContain('setSessions((old) => old.map((session) => session.id === activeSessionId && session.preview !== activePreview ? { ...session, preview: activePreview } : session));');
@@ -128,7 +128,7 @@ describe('session search and composer session model UI', () => {
 
   test('session polling keeps an in-flight assistant preview over a stale API row', () => {
     const app = source();
-    expect(app).toContain("const livePreview = streamingSessionIdRef.current === session.id ? latestSessionPreviewFromMessages(messagesRef.current) : '';" );
+    expect(app).toContain('const livePreview = liveSessionPreviewForRow(session.id, activeSessionIdRef.current, streamingSessionIdRef.current, messagesRef.current);');
     expect(app).toContain("const sessionForList = livePreview ? { ...session, preview: livePreview } : session;" );
     expect(app).toContain('sessionWithPreservedMessageCount(sessionForList, old.find((existing) => existing.id === session.id))');
   });
