@@ -2164,24 +2164,6 @@ fn is_rootless_history_detail_candidate(message: &serde_json::Value) -> bool {
     message_role(message) == "tool" || message_has_tool_calls(message)
 }
 
-fn append_message_reasoning(message: &serde_json::Value, parts: &mut Vec<String>) {
-    if let Some(value) = message.get("reasoning") {
-        let mut text = String::new();
-        collect_json_text(value, &mut text);
-        if !text.trim().is_empty() {
-            push_unique_reasoning(parts, &text);
-            return;
-        }
-    }
-    for key in ["reasoning_content", "reasoningContent", "reasoning_summary", "reasoningSummary"] {
-        if let Some(value) = message.get(key) {
-            let mut text = String::new();
-            collect_json_text(value, &mut text);
-            push_unique_reasoning(parts, &text);
-        }
-    }
-}
-
 fn is_visible_tool_commentary(message: &serde_json::Value) -> bool {
     message_role(message) == "assistant" && !message_text(message).trim().is_empty() && message_has_tool_calls(message)
 }
@@ -2291,16 +2273,8 @@ fn annotate_turn_details(final_message: &mut serde_json::Value, details: &[serde
         detail.insert("after_id".to_string(), serde_json::json!(after_id));
     }
     detail.insert("before_id".to_string(), serde_json::json!(before_id));
-    let mut reasoning_parts = Vec::new();
-    for message in details {
-        append_message_reasoning(message, &mut reasoning_parts);
-    }
-    append_message_reasoning(final_message, &mut reasoning_parts);
     if let Some(obj) = final_message.as_object_mut() {
         obj.insert("turn_details".to_string(), serde_json::Value::Object(detail));
-        if !reasoning_parts.is_empty() {
-            obj.insert("reasoning".to_string(), serde_json::Value::String(reasoning_parts.join("\n")));
-        }
     }
 }
 

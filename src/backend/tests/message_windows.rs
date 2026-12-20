@@ -151,6 +151,29 @@
         assert!(skeleton[1].get("turn_details").is_none());
     }
 
+    #[test]
+    fn history_skeleton_keeps_final_reasoning_scoped_to_final_assistant_message() {
+        let messages = vec![
+            serde_json::json!({"id": 1, "role": "user", "content": "prompt"}),
+            serde_json::json!({
+                "id": 2,
+                "role": "assistant",
+                "content": "",
+                "tool_calls": [{"id": "call_1"}],
+                "reasoning": "reasoning from an earlier tool step",
+            }),
+            serde_json::json!({"id": 3, "role": "tool", "content": "tool result", "tool_call_id": "call_1"}),
+            serde_json::json!({"id": 4, "role": "assistant", "content": "Final answer", "reasoning": "reasoning for the final answer"}),
+        ];
+
+        let skeleton = history_skeleton_messages(&messages);
+
+        assert_eq!(skeleton.len(), 2);
+        assert_eq!(skeleton[1]["reasoning"], "reasoning for the final answer");
+        assert_eq!(skeleton[1]["turn_details"]["count"], 2);
+        assert_eq!(skeleton[1]["turn_details"]["thinking_count"], 1);
+    }
+
     #[tokio::test]
     async fn chat_messages_skeleton_defers_turn_details_until_requested() {
         async fn api_messages(
@@ -233,9 +256,19 @@
         assert_eq!(timeline[3]["count"], 1);
         assert_eq!(timeline[3]["after_id"], "4");
         assert_eq!(timeline[3]["before_id"], "6");
-        assert_eq!(skeleton_data[1]["reasoning"], "plan\nprovider thought\nprovider summary");
+        assert!(skeleton_data[1]["reasoning"].is_null());
         assert!(!skeleton_data[1].to_string().contains("opaque-signature"));
         assert!(!skeleton_data[1].to_string().contains("opaque-encrypted-payload"));
+
+        let detail_with_reasoning = chat_messages_page(
+            State(state.clone()),
+            AxumPath("s1".to_string()),
+            Query(ChatMessagesQuery { before: Some(6), after: Some(1), around: None, limit: Some(20), view: Some("details".to_string()) }),
+        ).await;
+        let detail_with_reasoning_body = axum::body::to_bytes(detail_with_reasoning.into_body(), usize::MAX).await.unwrap();
+        let detail_with_reasoning_page: serde_json::Value = serde_json::from_slice(&detail_with_reasoning_body).unwrap();
+        let earlier_reasoning = detail_with_reasoning_page["data"].as_array().unwrap().iter().find(|message| message["id"] == 2).unwrap();
+        assert_eq!(earlier_reasoning["reasoning"], "plan\nprovider thought\nprovider summary");
 
         let remote_calls = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let app = Router::new()
