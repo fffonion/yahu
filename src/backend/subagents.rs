@@ -12,6 +12,11 @@ const SUBAGENT_PARENT_DISCOVERY_LIMIT: usize = 4;
 const SUBAGENT_CHILD_MESSAGE_LIMIT: usize = 200;
 const SUBAGENT_ANCESTOR_RESOLUTION_LIMIT: usize = 200;
 const SUBAGENT_INDEXED_LINEAGE_LIMIT: usize = 10_000;
+/// Candidate pool for the live/historical progress list. We gather more than
+/// the display limit so the finish-time ordering can pick the ten most
+/// recently completed children without dropping an early-started-but-late-
+/// finished delegation at the pre-sort candidate cut.
+const SUBAGENT_CANDIDATE_LIMIT: usize = 20;
 const SUBAGENT_VISIBLE_LIMIT: usize = 10;
 const API_DISCOVERED_SUBAGENT_FIELD: &str = "_yahu_api_discovered_subagent";
 const SUBAGENT_LOOKBACK_SECONDS: f64 = 48.0 * 60.0 * 60.0;
@@ -1081,6 +1086,10 @@ async fn fetch_subagent_projection_snapshot(
             ))
             .then_with(|| left.session_id.cmp(&right.session_id))
     });
+    // The candidate pool was gathered by finish-time recency, so the final
+    // ordering already reflects the newest-finished rows; cut to the display
+    // limit only after sorting.
+    out.truncate(SUBAGENT_VISIBLE_LIMIT);
     Ok(out)
 }
 
@@ -1250,8 +1259,8 @@ fn discover_indexed_subagents(
                 SELECT timestamp FROM messages INDEXED BY idx_messages_session
                 WHERE session_id = s.id ORDER BY timestamp DESC LIMIT 1
             ) > ?{end_param} - {SUBAGENT_STALE_RUNNING_SECONDS}, 1) ELSE 0 END DESC,
-                s.started_at DESC, s.id
-            LIMIT {SUBAGENT_VISIBLE_LIMIT}"
+                COALESCE(s.ended_at, s.started_at) DESC, s.id
+            LIMIT {SUBAGENT_CANDIDATE_LIMIT}"
         )
     } else { format!(
         "WITH RECURSIVE children(id) AS (

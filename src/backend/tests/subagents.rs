@@ -1422,8 +1422,12 @@
         assert_eq!(projected[0].status, "running");
         {
             let calls = api_calls.lock().unwrap();
-            assert_eq!(calls.len(), expected.len());
-            assert!(calls.iter().all(|id| expected.contains(&id.as_str())));
+            // Details are fetched for the finish-time candidate pool (bounded by
+            // SUBAGENT_CANDIDATE_LIMIT), then the display is cut to the visible
+            // limit. Allow the candidate pool to be larger than the shown rows.
+            assert!(calls.len() >= expected.len());
+            assert!(calls.len() <= SUBAGENT_CANDIDATE_LIMIT);
+            assert!(calls.iter().all(|id| id.starts_with("complete-") || id == "nested" || id == "long-running"));
         }
         for (before, first) in [(690_100.0, "complete-100"), (690_200.0, "complete-200")] {
             let response = subagent_snapshot(
@@ -1442,6 +1446,61 @@
                 (before - 48.0 * 3600.0..=before).contains(&started)
             }));
         }
+    }
+
+    #[tokio::test]
+    async fn indexed_lineage_keeps_early_start_late_finish_in_ten_display_rows() {
+        // Trigger order (started_at) runs opposite to finish order (ended_at):
+        // finish-00 started earliest but finished latest, finish-14 the reverse.
+        // The displayed ten must be the ten latest-finished children, so an
+        // early-started but late-finished delegation must not be dropped at the
+        // pre-sort candidate cut.
+        let api_calls = Arc::new(std::sync::Mutex::new(Vec::new()));
+        let detail_calls = api_calls.clone();
+        let app = Router::new()
+            .route("/api/sessions/{id}", get(move |AxumPath(id): AxumPath<String>| {
+                let detail_calls = detail_calls.clone();
+                async move {
+                    detail_calls.lock().unwrap().push(id.clone());
+                    let n: f64 = id.strip_prefix("finish-").and_then(|i| i.parse().ok()).unwrap();
+                    Json(serde_json::json!({"session": {
+                        "id": id, "source": "telegram", "is_internal_child": true,
+                        "parent_session_id": "parent",
+                        "started_at": 690_000.0 + n,
+                        "ended_at": 700_000.0 - n * 10.0,
+                        "end_reason": "completed", "message_count": 1
+                    }}))
+                }
+            }))
+            .route("/api/sessions/{id}/messages", get(|| async {
+                Json(serde_json::json!({"data":[{"role":"user","content":"Test task","timestamp":699_997.0}]}))
+            }));
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let temp = tempfile::tempdir().unwrap();
+        let conn = rusqlite::Connection::open(temp.path().join("state.db")).unwrap();
+        conn.execute_batch(r#"CREATE TABLE sessions (
+                id TEXT PRIMARY KEY, parent_session_id TEXT, started_at REAL, ended_at REAL,
+                source TEXT, end_reason TEXT, model_config TEXT);
+            CREATE INDEX idx_sessions_parent ON sessions(parent_session_id);
+            CREATE TABLE messages (session_id TEXT, timestamp REAL);
+            CREATE INDEX idx_messages_session ON messages(session_id, timestamp);
+            INSERT INTO sessions VALUES ('parent', NULL, 1, NULL, 'telegram', NULL, NULL);"#).unwrap();
+        // finish-00..finish-14: started_at ascending, ended_at descending.
+        for n in 0..15 {
+            conn.execute(
+                "INSERT INTO sessions VALUES (?1, 'parent', ?2, ?3, 'telegram', 'completed', '{\"_delegate_from\":\"parent\"}')",
+                rusqlite::params![format!("finish-{n:02}"), 690_000.0 + n as f64, 700_000.0 - n as f64 * 10.0],
+            ).unwrap();
+        }
+        drop(conn);
+        let state = test_app_state(format!("http://{addr}"), temp.path());
+        let projected = fetch_subagent_projection_snapshot(&state, "parent", 700_100.0, false, &mut HashMap::new()).await.unwrap();
+        let ids = projected.iter().map(|row| row.session_id.as_str()).collect::<Vec<_>>();
+        // Finish order desc: finish-00(700000) .. finish-09(699910).
+        assert_eq!(ids, ["finish-00", "finish-01", "finish-02", "finish-03", "finish-04", "finish-05", "finish-06", "finish-07", "finish-08", "finish-09"]);
+        assert_eq!(projected.len(), 10);
     }
 
     #[tokio::test]
