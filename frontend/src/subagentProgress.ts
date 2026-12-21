@@ -284,7 +284,10 @@ export function shouldForwardSubagentWheel(
 export function buildSubagentTree(subagents: SubagentProgress[], _parentSessionId: string): SubagentTreeNode[] {
   return subagents
     .map((subagent) => ({ ...subagent, children: [] }))
-    .sort((a, b) => Number(b.status === 'running') - Number(a.status === 'running') || (b.startedAt || 0) - (a.startedAt || 0));
+    .sort((a, b) =>
+      Number(b.status === 'running') - Number(a.status === 'running')
+      || (b.endedAt || 0) - (a.endedAt || 0)
+      || (b.startedAt || 0) - (a.startedAt || 0));
 }
 
 /** Cap the display after putting running rows first and sorting each group by recency. */

@@ -233,22 +233,25 @@ describe('subagent progress websocket projection', () => {
     expect(tree.every((item) => item.children.length === 0)).toBe(true);
   });
 
-  test('orders all flat subagent rows newest first', () => {
+  test('orders completed rows by finish time descending, not by trigger time', () => {
+    // Trigger order (started_at) diverges from finish order (ended_at):
+    // `old` started first but finished last, `new` started last but finished first.
     const snapshot = normalizeSubagentSnapshot({
       type: 'subagents.snapshot',
       session_id: 'parent',
       subagents: [
-        { session_id: 'old', parent_session_id: 'parent', task: 'Old', status: 'completed', started_at: 10 },
-        { session_id: 'new', parent_session_id: 'parent', task: 'New', status: 'completed', started_at: 30 },
-        { session_id: 'middle', parent_session_id: 'parent', task: 'Middle', status: 'completed', started_at: 20 },
-        { session_id: 'child-old', parent_session_id: 'new', task: 'Child old', status: 'completed', started_at: 31 },
-        { session_id: 'child-new', parent_session_id: 'new', task: 'Child new', status: 'completed', started_at: 32 },
+        { session_id: 'old', parent_session_id: 'parent', task: 'Old', status: 'completed', started_at: 10, ended_at: 100 },
+        { session_id: 'new', parent_session_id: 'parent', task: 'New', status: 'completed', started_at: 30, ended_at: 40 },
+        { session_id: 'middle', parent_session_id: 'parent', task: 'Middle', status: 'completed', started_at: 20, ended_at: 70 },
+        { session_id: 'child-old', parent_session_id: 'new', task: 'Child old', status: 'completed', started_at: 31, ended_at: 50 },
+        { session_id: 'child-new', parent_session_id: 'new', task: 'Child new', status: 'completed', started_at: 32, ended_at: 60 },
       ],
     }, 'parent')!;
 
     const tree = buildSubagentTree(snapshot.subagents, 'parent');
 
-    expect(tree.map((item) => item.sessionId)).toEqual(['child-new', 'child-old', 'new', 'middle', 'old']);
+    // Sorted by ended_at descending: old(100) > middle(70) > child-new(60) > child-old(50) > new(40)
+    expect(tree.map((item) => item.sessionId)).toEqual(['old', 'middle', 'child-new', 'child-old', 'new']);
     expect(tree.every((item) => item.children.length === 0)).toBe(true);
   });
 

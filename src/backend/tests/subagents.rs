@@ -1028,6 +1028,24 @@
     }
 
     #[test]
+    fn visible_subagent_sessions_order_completed_rows_by_finish_time_descending() {
+        // Trigger order (started_at) diverges from finish order (ended_at):
+        // `old` started first but finished last; `new` started last but finished first.
+        let window_end = 500_000.0;
+        let sessions = vec![
+            serde_json::json!({"id": "old", "parent_session_id": "parent", "started_at": window_end - 300.0, "ended_at": window_end - 10.0}),
+            serde_json::json!({"id": "new", "parent_session_id": "parent", "started_at": window_end - 100.0, "ended_at": window_end - 200.0}),
+            serde_json::json!({"id": "middle", "parent_session_id": "parent", "started_at": window_end - 200.0, "ended_at": window_end - 100.0}),
+        ];
+
+        let visible = select_visible_subagent_sessions("parent", &sessions, window_end);
+        let ids = visible.iter().filter_map(|session| string_field(session, "id")).collect::<Vec<_>>();
+
+        // Finish order (ended_at desc): old(w-10) > middle(w-100) > new(w-200).
+        assert_eq!(ids, vec!["old", "middle", "new"]);
+    }
+
+    #[test]
     fn visible_subagent_sessions_follow_the_backward_48_hour_window_with_a_ten_item_cap() {
         assert_eq!(SUBAGENT_LOOKBACK_SECONDS, 172_800.0);
         let window_end = 200_000.0;

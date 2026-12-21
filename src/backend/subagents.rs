@@ -1075,7 +1075,10 @@ async fn fetch_subagent_projection_snapshot(
     out.sort_by(|left, right| {
         (right.status == "running")
             .cmp(&(left.status == "running"))
-            .then_with(|| subagent_start_order(left.started_at, right.started_at))
+            .then_with(|| subagent_finish_order(
+                (left.status.as_str(), left.started_at, left.ended_at),
+                (right.status.as_str(), right.started_at, right.ended_at),
+            ))
             .then_with(|| left.session_id.cmp(&right.session_id))
     });
     Ok(out)
@@ -1124,6 +1127,25 @@ fn subagent_start_order(left: Option<f64>, right: Option<f64>) -> std::cmp::Orde
     right.unwrap_or(f64::NEG_INFINITY).total_cmp(&left.unwrap_or(f64::NEG_INFINITY))
 }
 
+/// Order completed rows by finish time (ended_at) descending so the most
+/// recently finished delegation leads the progress list. Running rows have
+/// no ended_at, so each side falls back to started_at to keep them stable
+/// within their own group (they are already pinned ahead by the running
+/// comparison). This is presentation order only; the collapsed preview and
+/// historical window boundary keep their start-time semantics.
+fn subagent_finish_order(
+    left: (&str, Option<f64>, Option<f64>),
+    right: (&str, Option<f64>, Option<f64>),
+) -> std::cmp::Ordering {
+    let finish = |(status, started, ended): (&str, Option<f64>, Option<f64>)| {
+        if status == "running" { started } else { ended.or(started) }
+    };
+    subagent_start_order(finish(left), finish(right))
+        // Ties on finish time still fall back to trigger order so batches that
+        // ended with a shared timestamp keep their original newest-first order.
+        .then_with(|| subagent_start_order(left.1, right.1))
+}
+
 fn subagent_candidate_order(left: &Value, right: &Value, now: f64) -> std::cmp::Ordering {
     // Exact-id responses can omit last_active. Keep those open candidates
     // eligible until the child message tail can supply activity evidence.
@@ -1132,7 +1154,10 @@ fn subagent_candidate_order(left: &Value, right: &Value, now: f64) -> std::cmp::
             && !number_field(session, "last_active").is_some_and(|last| is_stale_subagent_activity(last, now))
     };
     running(right).cmp(&running(left))
-        .then_with(|| subagent_start_order(number_field(left, "started_at"), number_field(right, "started_at")))
+        .then_with(|| subagent_finish_order(
+            (if running(left) { "running" } else { "done" }, number_field(left, "started_at"), number_field(left, "ended_at")),
+            (if running(right) { "running" } else { "done" }, number_field(right, "started_at"), number_field(right, "ended_at")),
+        ))
         .then_with(|| left.get("id").and_then(Value::as_str).cmp(&right.get("id").and_then(Value::as_str)))
 }
 
