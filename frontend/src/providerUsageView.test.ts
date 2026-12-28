@@ -544,10 +544,10 @@ describe('provider usage view', () => {
     expect(source).toContain('usagePercentTone(progress)');
     const styles = css();
     expect(styles).toContain('.provider-usage-mobile-row{display:none}');
-    const mobileIndex = styles.lastIndexOf('@media (max-width:760px)');
-    expect(styles.slice(mobileIndex)).toContain('.provider-usage-mobile-row{display:flex');
-    expect(styles.slice(mobileIndex)).toContain('.provider-usage-provider-card>.provider-usage-card-head');
-    expect(styles.slice(mobileIndex)).toContain('display:none!important');
+    expect(styles).toContain('.provider-usage-main.is-list .provider-usage-mobile-row{display:flex');
+    expect(styles).toContain('.provider-usage-main.is-list .provider-usage-provider-card>.provider-usage-card-head');
+    expect(styles).toContain('.provider-usage-main.is-list .provider-usage-mobile-bar.is-quota{grid-template-columns:22px 3ch minmax(0,1fr) 3ch}');
+    expect(styles).not.toMatch(/@media \(max-width:760px\)\{\s*\.provider-usage-mobile-row\{display:flex/);
   });
 
   test('mobile balance providers sit below quota bars as icon and amount, three per row, without drag', () => {
@@ -570,9 +570,14 @@ describe('provider usage view', () => {
     expect(balanceBlock).not.toContain('provider-usage-progress');
     const styles = css();
     expect(styles).toContain('.provider-usage-mobile-balances{display:none}');
-    const mobileIndex = styles.lastIndexOf('@media (max-width:760px)');
-    expect(styles.slice(mobileIndex)).toContain('.provider-usage-provider-card[data-mobile-kind="balance"]{display:none!important}');
-    expect(styles.slice(mobileIndex)).toContain('grid-template-columns:repeat(3,minmax(0,1fr))');
+    expect(styles).toContain('.provider-usage-main.is-list .provider-usage-provider-card[data-mobile-kind="balance"]{display:none!important}');
+    expect(styles).toContain('.provider-usage-main.is-list .provider-usage-mobile-balances{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))');
+    expect(source).toContain('providerUsageMobileBalanceOnly(provider.provider) && props.enabled[provider.provider]');
+    expect(source).toContain('className={`icon-btn provider-usage-view-toggle${listView ? \' is-active\' : \'\'}`}');
+    expect(source).toContain('aria-pressed={listView}');
+    expect(source).toContain("localStorage.getItem('yahu-provider-usage-view')");
+    expect(i18n()).toContain("'usage.listView'");
+    expect(i18n()).toContain("'usage.cardView'");
   });
 
   test('i18n covers the usage nav and empty/error strings', () => {

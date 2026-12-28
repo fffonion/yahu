@@ -438,6 +438,8 @@ const translations: Record<string, Record<string, string>> = {
   'usage.empty': { en: 'No provider usage configured — add keys to ~/.hermes/.env', 'zh-CN': '未配置任何供应商 — 请将 key 加入 ~/.hermes/.env', 'zh-TW': '未設定任何供應商 — 請將 key 加入 ~/.hermes/.env', ja: 'プロバイダが未設定です — key を ~/.hermes/.env に追加してください' },
   'usage.refreshAria': { en: 'Force refresh provider usage', 'zh-CN': '强制刷新供应商用量', 'zh-TW': '強制重新整理供應商用量', ja: 'プロバイダ利用状況を強制更新' },
   'usage.refreshAllAria': { en: 'Refresh enabled providers', 'zh-CN': '刷新已启用供应商', 'zh-TW': '重新整理已啟用供應商', ja: '有効なプロバイダを更新' },
+  'usage.listView': { en: 'List view', 'zh-CN': '列表视图', 'zh-TW': '列表檢視', ja: 'リスト表示' },
+  'usage.cardView': { en: 'Card view', 'zh-CN': '卡片视图', 'zh-TW': '卡片檢視', ja: 'カード表示' },
   'usage.title': { en: 'Provider usage', 'zh-CN': '供应商用量', 'zh-TW': '供應商用量', ja: 'プロバイダ利用状況' },
   'usage.enabledCount': { en: '{0}/{1} enabled', 'zh-CN': '{0}/{1} 已启用', 'zh-TW': '{0}/{1} 已啟用', ja: '{0}/{1} 件有効' },
   'usage.loadingCache': { en: 'Reading cache…', 'zh-CN': '正在读取缓存…', 'zh-TW': '正在讀取快取…', ja: 'キャッシュを読み込み中…' },

@@ -3070,6 +3070,19 @@ function ProviderUsageMain(props: {
   }, [props.payload, providerOrder]);
   const sections = props.payload?.sections || [];
   const enabledCount = providers.filter((provider) => props.enabled[provider.provider]).length;
+  const [listView, setListView] = useState(() => {
+    try {
+      const stored = localStorage.getItem('yahu-provider-usage-view');
+      if (stored === 'list') return true;
+      if (stored === 'cards') return false;
+    } catch { /* keep the viewport default */ }
+    return window.matchMedia('(max-width:760px)').matches;
+  });
+  const toggleUsageView = () => {
+    const next = !listView;
+    setListView(next);
+    try { localStorage.setItem('yahu-provider-usage-view', next ? 'list' : 'cards'); } catch { /* the in-memory choice still applies */ }
+  };
   const catalogLoading = Boolean(props.loading._catalog);
   const moveProvider = (from: string, to: string) => {
     if (!from || !to || from === to) return;
@@ -3282,10 +3295,11 @@ function ProviderUsageMain(props: {
     clearProviderPress();
   }, []);
   return (
-    <main className="main-panel provider-usage-main">
+    <main className={`main-panel provider-usage-main${listView ? ' is-list' : ''}`}>
       <header className="chat-header header-no-drawer provider-usage-header">
         <div><h1>{t('usage.title')}</h1><span>{catalogLoading ? t('usage.loadingCache') : tf('usage.enabledCount', enabledCount, providers.length)}</span></div>
         <HeaderToolstrip theme={props.theme} setTheme={props.setTheme} mode={props.mode} onNavigateToSettings={props.onNavigateToSettings}>
+          <button type="button" className={`icon-btn provider-usage-view-toggle${listView ? ' is-active' : ''}`} aria-pressed={listView} onClick={toggleUsageView} aria-label={listView ? t('usage.cardView') : t('usage.listView')} title={listView ? t('usage.cardView') : t('usage.listView')}>{listView ? <Columns3 /> : <List />}</button>
           <button type="button" className="icon-btn provider-usage-global-refresh" onClick={props.refreshAll} disabled={Boolean(props.loading._all) || enabledCount === 0} aria-label={t('usage.refreshAllAria')} title={t('usage.refreshAllAria')}><RefreshCw className={props.loading._all ? 'spin' : ''} /></button>
           <FullscreenToolbarButton />
         </HeaderToolstrip>
@@ -3365,7 +3379,7 @@ function ProviderUsageMain(props: {
             </React.Fragment>;
           })}
         </div>}
-        {providers.some((provider) => providerUsageMobileBalanceOnly(provider.provider)) && <div className="provider-usage-mobile-balances">{providers.filter((provider) => providerUsageMobileBalanceOnly(provider.provider)).map((provider) => {
+        {providers.some((provider) => providerUsageMobileBalanceOnly(provider.provider) && props.enabled[provider.provider]) && <div className="provider-usage-mobile-balances">{providers.filter((provider) => providerUsageMobileBalanceOnly(provider.provider) && props.enabled[provider.provider]).map((provider) => {
           const enabled = Boolean(props.enabled[provider.provider]);
           const section = sections.find((item) => item.provider === provider.provider);
           const amount = enabled ? providerUsageMobileBalanceLabel(provider.provider, section) : '';
