@@ -231,6 +231,19 @@ function providerAccountWindowParts(window: string, provider?: string): [string,
   return null;
 }
 
+const PROVIDER_USAGE_QUOTA_MOBILE = new Set(['codex', 'grok', 'antigravity', 'opendesign', 'opencode', 'minimax', 'sensenova', 'zed-pro', 'commandcode']);
+
+export function providerUsageMobileBalanceOnly(provider: string): boolean {
+  return !PROVIDER_USAGE_QUOTA_MOBILE.has(provider);
+}
+
+export function providerUsageMobileBalanceLabel(provider: string, section?: { description?: string; available_credits?: number | null }): string {
+  if (provider === 'workbuddy' && section?.available_credits != null && Number.isFinite(section.available_credits)) {
+    return workbuddyNumber.format(section.available_credits);
+  }
+  return section?.description?.match(/余额\s+\*\*([^*]+)\*\*/)?.[1] || '';
+}
+
 export function providerUsageDisplayWindows(provider: string, windows: ProviderUsageWindow[]): ProviderUsageWindow[] {
   if (PROVIDER_USAGE_TABLE_ONLY.has(provider)) return [];
   const quotaWindows = windows.filter((win) => !win.window.includes('今日'));

@@ -550,6 +550,31 @@ describe('provider usage view', () => {
     expect(styles.slice(mobileIndex)).toContain('display:none!important');
   });
 
+  test('mobile balance providers sit below quota bars as icon and amount, three per row, without drag', () => {
+    expect(providerUsageModule.providerUsageMobileBalanceOnly('workbuddy')).toBe(true);
+    expect(providerUsageModule.providerUsageMobileBalanceOnly('openrouter')).toBe(true);
+    expect(providerUsageModule.providerUsageMobileBalanceOnly('agentrouter')).toBe(true);
+    expect(providerUsageModule.providerUsageMobileBalanceOnly('codex')).toBe(false);
+    expect(providerUsageModule.providerUsageMobileBalanceOnly('opencode')).toBe(false);
+    expect(providerUsageModule.providerUsageMobileBalanceOnly('commandcode')).toBe(false);
+    expect(providerUsageModule.providerUsageMobileBalanceLabel('workbuddy', { available_credits: 2488.4 })).toBe('2488.4');
+    expect(providerUsageModule.providerUsageMobileBalanceLabel('openrouter', { description: '余额 **$11.12**；今日用量' })).toBe('$11.12');
+    expect(providerUsageModule.providerUsageMobileBalanceLabel('deepseek', { description: '余额 **¥44.25**' })).toBe('¥44.25');
+    expect(providerUsageModule.providerUsageMobileBalanceLabel('mimo', { description: 'MiMo Pro · 续费' })).toBe('');
+    const source = app();
+    expect(source).toContain('className="provider-usage-mobile-balances"');
+    expect(source).toContain("data-mobile-kind={providerUsageMobileBalanceOnly(provider.provider) ? 'balance' : 'quota'}");
+    const balanceBlock = source.slice(source.indexOf('provider-usage-mobile-balances'), source.indexOf('provider-usage-context-menu'));
+    expect(balanceBlock).not.toContain('draggable');
+    expect(balanceBlock).not.toContain('startProviderPointer');
+    expect(balanceBlock).not.toContain('provider-usage-progress');
+    const styles = css();
+    expect(styles).toContain('.provider-usage-mobile-balances{display:none}');
+    const mobileIndex = styles.lastIndexOf('@media (max-width:760px)');
+    expect(styles.slice(mobileIndex)).toContain('.provider-usage-provider-card[data-mobile-kind="balance"]{display:none!important}');
+    expect(styles.slice(mobileIndex)).toContain('grid-template-columns:repeat(3,minmax(0,1fr))');
+  });
+
   test('i18n covers the usage nav and empty/error strings', () => {
     const strings = i18n();
     expect(strings).toContain("'nav.usage'");

@@ -861,6 +861,7 @@ select,input,textarea,.rail-btn,.new-chat-btn,.session-item,.files-chip,.icon-bt
 @media (max-width:760px){.app-shell.kanban-mode .workspace.kanban-history{display:grid!important;position:absolute;top:0;right:0;bottom:0;width:min(var(--workspace-width,320px),86vw);height:auto;z-index:6;box-shadow:var(--shadow)}.app-shell.kanban-mode.workspace-collapsed .workspace.kanban-history{display:none!important}}
 @media (min-width:761px){.kanban-board-wrap{position:static}.kanban-main.has-sheet .kanban-filters{width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding-right:calc(var(--kanban-sheet-width, 420px) + 12px);flex-wrap:wrap}.kanban-main.has-sheet .kanban-filters input{flex:0 1 220px;width:220px}.kanban-main.has-sheet .kanban-tag-filter{flex:0 1 220px;min-width:160px}}
 .provider-usage-mobile-row{display:none}
+.provider-usage-mobile-balances{display:none}
 @media (max-width:760px){
   .provider-usage-mobile-row{display:flex;flex-direction:column;gap:5px;width:100%}
   .provider-usage-provider-card>.provider-usage-card-head,
@@ -875,4 +876,8 @@ select,input,textarea,.rail-btn,.new-chat-btn,.session-item,.files-chip,.icon-bt
   .provider-usage-mobile-label,.provider-usage-mobile-value{font-size:12px;line-height:1;font-weight:600;white-space:nowrap}
   .provider-usage-mobile-value{font-family:var(--mono);font-variant-numeric:tabular-nums}
   .provider-usage-mobile-bar .provider-usage-progress{height:6px;margin:0}
+  .provider-usage-provider-card[data-mobile-kind="balance"]{display:none!important}
+  .provider-usage-mobile-balances{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px;width:100%;max-width:1320px;margin:2px auto 0}
+  .provider-usage-mobile-balance{display:flex;align-items:center;gap:6px;min-width:0;min-height:28px}
+  .provider-usage-mobile-balance .provider-usage-mobile-value{min-width:0;overflow:hidden;text-overflow:ellipsis}
 }
