@@ -210,3 +210,45 @@ export function providerCodexResetSubtitle(description: string | undefined, cred
 export function providerCodexMobileResetSubtitle(description: string | undefined, credits?: ProviderUsageCredit[]): string {
   return codexAccountSubtitle(description, credits, true);
 }
+
+const PROVIDER_USAGE_TABLE_ONLY = new Set(['agentrouter', 'justwoker', 'hcnsec', 'openrouter', 'deepseek', 'atlascloud', 'vyceai']);
+const PROVIDER_USAGE_ACCOUNT_SCOPED = new Set(['commandcode', 'codex', 'grok', 'opencode', 'zed-pro', 'sensenova', 'workbuddy']);
+
+export function providerQuotaShortLabel(window: string): string {
+  if (/(?:^| )5h额度$/.test(window)) return '5h';
+  if (/(?:^| )周额度$/.test(window)) return '1w';
+  if (/(?:^| )月额度$/.test(window)) return '1mo';
+  return '';
+}
+
+function providerAccountWindowParts(window: string, provider?: string): [string, string] | null {
+  const match = window.match(/^(.*) (5h额度|周额度|月额度)$/);
+  if (match) return [match[1], match[2]];
+  if (provider === 'workbuddy') {
+    const credit = window.match(/^(.*) · ([^·]+)$/);
+    if (credit) return [credit[1].trim(), credit[2].trim()];
+  }
+  return null;
+}
+
+export function providerUsageDisplayWindows(provider: string, windows: ProviderUsageWindow[]): ProviderUsageWindow[] {
+  if (PROVIDER_USAGE_TABLE_ONLY.has(provider)) return [];
+  const quotaWindows = windows.filter((win) => !win.window.includes('今日'));
+  const accountScoped = PROVIDER_USAGE_ACCOUNT_SCOPED.has(provider)
+    && quotaWindows.some((win) => providerAccountWindowParts(win.window, provider));
+  if (!accountScoped) {
+    const visible = provider === 'opencode' ? opencodeVisibleQuotaWindows(quotaWindows) : quotaWindows;
+    return orderWorkbuddyQuotaWindows(provider, visible);
+  }
+  const groups = orderProviderUsageAccountGroups(Array.from(quotaWindows.reduce<Map<string, ProviderUsageWindow[]>>((grouped, win) => {
+    const account = providerAccountWindowParts(win.window, provider)?.[0] || provider;
+    grouped.set(account, [...(grouped.get(account) || []), win]);
+    return grouped;
+  }, new Map())), provider === 'commandcode' ? 99 : 100);
+  return groups.flatMap(([, group]) => {
+    const visible = provider === 'commandcode'
+      ? group.filter((win) => providerAccountWindowParts(win.window)?.[1] !== '5h额度')
+      : provider === 'opencode' ? opencodeVisibleQuotaWindows(group) : group;
+    return orderWorkbuddyQuotaWindows(provider, visible);
+  });
+}

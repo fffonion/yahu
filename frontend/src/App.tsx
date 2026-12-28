@@ -36,7 +36,7 @@ import { nextImageAfterRemoval, nextImageForPreload } from './imageBrowserNaviga
 import { isMarkdownPath, markdownText, chatMediaImagesFromMarkdown, chatMediaHtmlsFromMarkdown, type ChatMarkdownImage, type ChatMarkdownHtml } from './markdown';
 
 import { initLang, setLang as setI18nLang, getLang, t, tf, type Lang } from './i18n';
-import { opencodeVisibleQuotaWindows, orderWorkbuddyQuotaWindows, workbuddyNumber, workbuddyRemainingCredits, providerUsesMultiAccountLayout, minimaxDailyTokens, minimaxUsageRows, formatProviderCredits, orderProviderUsageAccountGroups, orderNewApiUsageRows, providerUsageAccountHasActiveQuotaWall, providerUsagePercent, providerVyceCalls, providerCodexMobileResetSubtitle, providerCodexResetSubtitle, type ProviderUsagePayload, type ProviderUsageSection, type ProviderUsageWindow } from './providerUsage';
+import { opencodeVisibleQuotaWindows, orderWorkbuddyQuotaWindows, workbuddyNumber, workbuddyRemainingCredits, providerUsesMultiAccountLayout, minimaxDailyTokens, minimaxUsageRows, formatProviderCredits, orderProviderUsageAccountGroups, orderNewApiUsageRows, providerUsageAccountHasActiveQuotaWall, providerUsagePercent, providerUsageDisplayWindows, providerQuotaShortLabel, providerVyceCalls, providerCodexMobileResetSubtitle, providerCodexResetSubtitle, type ProviderUsagePayload, type ProviderUsageSection, type ProviderUsageWindow } from './providerUsage';
 import { migrateChatViewState } from './chatViewState';
 import { preferNewerSessionModel } from './sessionModelReconcile';
 import { canonicalizePinnedIds, filterPinnedCanonicalAliases, preferServerRootTitle, replacePinnedSessionId, reorderPinnedIds, splitSidebarSessions } from './sessionListFilter';
@@ -3338,6 +3338,7 @@ function ProviderUsageMain(props: {
             return <React.Fragment key={provider.provider}>
               {touchDragging && <div className="provider-usage-drag-placeholder" style={{ height: providerDragVisual.height }} aria-hidden="true" />}
               <article data-provider-id={provider.provider} draggable onDragStart={(event) => startDesktopProviderDrag(event, provider.provider)} onDragOver={(event) => overDesktopProviderDrag(event, provider.provider)} onDrop={(event) => { event.preventDefault(); finishProviderDrag(providerDragRef.current?.provider || draggedProvider, provider.provider); }} onDragEnd={endDesktopProviderDrag} onPointerDown={(event) => startProviderPointer(event, provider.provider)} onPointerMove={moveProviderPointer} onPointerUp={endProviderPointer} onPointerCancel={cancelProviderPointer} className={`provider-usage-card provider-usage-provider-card insight-card ${enabled ? 'is-enabled' : 'is-disabled'} ${provider.configured ? '' : 'needs-config'} ${multiAccount ? 'is-multi-account' : ''} ${autoRefreshing ? 'is-auto-refreshing' : ''} ${dragging ? 'is-dragging' : ''} ${touchDragging ? 'is-touch-dragging' : ''} ${dragOverProvider === provider.provider && draggedProvider && draggedProvider !== provider.provider ? 'is-drag-over' : ''}`} style={touchDragging ? { position: 'fixed', left: providerDragVisual.left, top: providerDragVisual.top, width: providerDragVisual.width, height: providerDragVisual.height, zIndex: 310 } : undefined}>
+              <ProviderUsageMobileRow provider={provider.provider} title={provider.title} section={enabled ? section : undefined} onMenu={(event) => openProviderMenu(event, provider)} />
               <div className="provider-usage-card-head">
                 <div className="provider-usage-title-wrap">
                   <span className={`provider-usage-brand-icon brand-${provider.provider}`} aria-hidden="true"><img src={providerBrandFavicon(provider.provider)} alt="" loading="lazy" referrerPolicy="no-referrer" /></span>
@@ -3474,6 +3475,24 @@ function ProviderUsageSkeleton() {
 
 function ProviderUsageAccountSkeleton({ count }: { count: number }) {
   return <>{Array.from({ length: Math.max(1, count) }, (_, index) => <article className="provider-usage-window provider-usage-window-skeleton" key={`loading-${index}`} aria-hidden="true"><div className="provider-usage-window-head"><i className="skeleton-block provider-usage-skeleton-label" /><i className="skeleton-block provider-usage-skeleton-percent" /></div><i className="skeleton-block provider-usage-skeleton-bar" /><i className="skeleton-block provider-usage-skeleton-reset" /></article>)}</>;
+}
+
+function ProviderUsageMobileRow({ provider, title, section, onMenu }: { provider: string; title: string; section?: ProviderUsageSection; onMenu: (event: React.MouseEvent<HTMLElement>) => void }) {
+  const windows = section ? providerUsageDisplayWindows(provider, section.windows) : [];
+  const bars = windows.length ? windows : [null];
+  return <div className="provider-usage-mobile-row">{bars.map((win, index) => {
+    const percent = win ? providerUsagePercent(win.used) : null;
+    const progress = percent === null ? null : Math.min(100, Math.max(0, percent));
+    const remaining = provider === 'workbuddy' && win ? workbuddyRemainingCredits(win.used) : null;
+    const amount = !win ? '' : remaining !== null ? remaining : integerPercentText(win.used);
+    const label = win ? providerQuotaShortLabel(win.window) : '';
+    return <div className={`provider-usage-mobile-bar${win ? ' is-quota' : ''}`} key={`${win?.window || provider}-${index}`}>
+      <button type="button" className="provider-usage-mobile-menu" onClick={onMenu} aria-label={`${title} ${t('usage.providerMenu')}`}><span className={`provider-usage-brand-icon brand-${provider}`} aria-hidden="true"><img src={providerBrandFavicon(provider)} alt="" loading="lazy" referrerPolicy="no-referrer" /></span></button>
+      {win && <span className="provider-usage-mobile-label">{label}</span>}
+      {progress !== null && <div className={`provider-usage-progress ${usagePercentTone(progress)}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} aria-valuetext={amount}><span style={{ width: `${progress}%` }} /></div>}
+      {amount ? <span className="provider-usage-mobile-value">{amount}</span> : null}
+    </div>;
+  })}</div>;
 }
 
 function ProviderUsageSectionView({ section, loading = false }: { section: ProviderUsageSection; loading?: boolean }) {

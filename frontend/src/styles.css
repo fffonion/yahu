@@ -860,3 +860,19 @@ select,input,textarea,.rail-btn,.new-chat-btn,.session-item,.files-chip,.icon-bt
 @media (max-width:900px){.app-shell.kanban-mode .workspace.kanban-history{display:grid;position:absolute;top:0;right:0;bottom:0;width:min(var(--workspace-width,320px),86vw);height:auto;z-index:6;box-shadow:var(--shadow)}.app-shell.kanban-mode.workspace-collapsed .workspace.kanban-history{display:none}.workspace-resize-handle{display:none}}
 @media (max-width:760px){.app-shell.kanban-mode .workspace.kanban-history{display:grid!important;position:absolute;top:0;right:0;bottom:0;width:min(var(--workspace-width,320px),86vw);height:auto;z-index:6;box-shadow:var(--shadow)}.app-shell.kanban-mode.workspace-collapsed .workspace.kanban-history{display:none!important}}
 @media (min-width:761px){.kanban-board-wrap{position:static}.kanban-main.has-sheet .kanban-filters{width:100%;max-width:100%;min-width:0;box-sizing:border-box;padding-right:calc(var(--kanban-sheet-width, 420px) + 12px);flex-wrap:wrap}.kanban-main.has-sheet .kanban-filters input{flex:0 1 220px;width:220px}.kanban-main.has-sheet .kanban-tag-filter{flex:0 1 220px;min-width:160px}}
+.provider-usage-mobile-row{display:none}
+@media (max-width:760px){
+  .provider-usage-mobile-row{display:flex;flex-direction:column;gap:5px;width:100%}
+  .provider-usage-provider-card>.provider-usage-card-head,
+  .provider-usage-provider-card>.provider-usage-card-content,
+  .provider-usage-provider-card>.provider-usage-off-state{display:none!important}
+  .provider-usage-card.provider-usage-provider-card,
+  .provider-usage-card.provider-usage-provider-card[data-provider-id="workbuddy"]{border:0!important;box-shadow:none!important;background:transparent!important;border-radius:0!important;min-height:0!important;height:auto!important;max-height:none!important;padding:0!important;overflow:visible!important}
+  .provider-usage-mobile-bar{display:grid;grid-template-columns:22px minmax(0,1fr);align-items:center;gap:8px;min-height:22px}
+  .provider-usage-mobile-bar.is-quota{grid-template-columns:22px auto minmax(0,1fr) auto}
+  .provider-usage-mobile-menu{display:grid;place-items:center;width:22px;height:22px;padding:0;border:0;background:transparent;color:inherit}
+  .provider-usage-mobile-menu .provider-usage-brand-icon{width:18px;height:18px}
+  .provider-usage-mobile-label,.provider-usage-mobile-value{font-size:12px;line-height:1;font-weight:600;white-space:nowrap}
+  .provider-usage-mobile-value{font-family:var(--mono);font-variant-numeric:tabular-nums}
+  .provider-usage-mobile-bar .provider-usage-progress{height:6px;margin:0}
+}

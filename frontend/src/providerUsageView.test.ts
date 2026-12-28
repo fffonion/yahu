@@ -517,6 +517,39 @@ describe('provider usage view', () => {
     expect(providerUsageModule.providerUsagePercent('0 / 1500')).toBe(0);
   });
 
+  test('mobile usage rows keep card order and short quota labels without desktop chrome', () => {
+    expect(providerUsageModule.providerQuotaShortLabel('5h额度')).toBe('5h');
+    expect(providerUsageModule.providerQuotaShortLabel('mayo 周额度')).toBe('1w');
+    expect(providerUsageModule.providerQuotaShortLabel('通用积分池 月额度')).toBe('1mo');
+    expect(providerUsageModule.providerQuotaShortLabel('Buddy AI个人国内运营裂变包')).toBe('');
+    const windows = [
+      { window: '5h额度', used: '91%' },
+      { window: '周额度', used: '20%' },
+      { window: '月额度', used: '40%' },
+      { window: '今日用量', used: '$1' },
+    ];
+    expect(providerUsageModule.providerUsageDisplayWindows('opencode', windows).map((win) => win.window)).toEqual(['5h额度', '月额度']);
+    expect(providerUsageModule.providerUsageDisplayWindows('antigravity', windows).map((win) => win.window)).toEqual(['5h额度', '周额度', '月额度']);
+    expect(providerUsageModule.providerUsageDisplayWindows('openrouter', windows)).toEqual([]);
+    expect(providerUsageModule.providerUsageDisplayWindows('commandcode', [
+      { window: 'b 5h额度', used: '10%' },
+      { window: 'b 周额度', used: '20%' },
+      { window: 'a 月额度', used: '30%' },
+    ]).map((win) => win.window)).toEqual(['b 周额度', 'a 月额度']);
+    const source = app();
+    expect(source).toContain('className="provider-usage-mobile-row"');
+    expect(source).toContain('providerUsageDisplayWindows(');
+    expect(source).toContain('providerQuotaShortLabel(');
+    expect(source).toContain('className="provider-usage-card-head"');
+    expect(source).toContain('usagePercentTone(progress)');
+    const styles = css();
+    expect(styles).toContain('.provider-usage-mobile-row{display:none}');
+    const mobileIndex = styles.lastIndexOf('@media (max-width:760px)');
+    expect(styles.slice(mobileIndex)).toContain('.provider-usage-mobile-row{display:flex');
+    expect(styles.slice(mobileIndex)).toContain('.provider-usage-provider-card>.provider-usage-card-head');
+    expect(styles.slice(mobileIndex)).toContain('display:none!important');
+  });
+
   test('i18n covers the usage nav and empty/error strings', () => {
     const strings = i18n();
     expect(strings).toContain("'nav.usage'");
