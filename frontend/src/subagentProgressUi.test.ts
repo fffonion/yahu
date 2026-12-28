@@ -149,6 +149,7 @@ describe('subagent progress UI', () => {
     expect(source).toContain('normalizeSubagentMessages(await response.json())');
     expect(source).toContain('className="subagent-progress-messages"');
     expect(source).toContain('<ChatTranscript');
+    expect(source).toContain('revealDetails');
 
   });
 

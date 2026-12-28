@@ -9,6 +9,7 @@ import {
   goalElapsedMinutes,
   latestSubagent,
   isSubagentDetailNearBottom,
+  revealSubagentTranscriptScrollTop,
   shouldForwardSubagentWheel,
   latestSubagentRows,
   normalizeSubagentMessages,
@@ -382,6 +383,17 @@ describe('subagent progress websocket projection', () => {
     expect(isSubagentDetailNearBottom({ scrollTop: 900, scrollHeight: 1500, clientHeight: 520 })).toBe(true);
     expect(isSubagentDetailNearBottom({ scrollTop: 500, scrollHeight: 1500, clientHeight: 520 })).toBe(false);
     expect(isSubagentDetailNearBottom({ scrollTop: 0, scrollHeight: 400, clientHeight: 520 })).toBe(true);
+  });
+
+  test('scrolls a subagent transcript that opened below the card into the tree', () => {
+    expect(revealSubagentTranscriptScrollTop(
+      { scrollTop: 2, top: 195, bottom: 692 },
+      { top: 698, bottom: 1800 },
+    )).toBe(505);
+    expect(revealSubagentTranscriptScrollTop(
+      { scrollTop: 40, top: 195, bottom: 692 },
+      { top: 220, bottom: 640 },
+    )).toBe(40);
   });
 
   test('forwards wheel input only when the expanded detail tree is at the matching edge', () => {

@@ -71,6 +71,7 @@ type ChatTranscriptProps = {
   newMessageBoundaryId?: string | null;
   loadTurnDetails?: LoadTurnDetails;
   forceOpenLatestDetailToken?: number;
+  revealDetails?: boolean;
   getStreamFollowMode?: () => StreamFollowMode;
 };
 
@@ -85,6 +86,7 @@ export const ChatTranscript = React.memo(function ChatTranscript({
   newMessageBoundaryId,
   loadTurnDetails,
   forceOpenLatestDetailToken = 0,
+  revealDetails = false,
   getStreamFollowMode,
 }: ChatTranscriptProps) {
   const visibleMessages = useMemo(
@@ -93,8 +95,8 @@ export const ChatTranscript = React.memo(function ChatTranscript({
   );
   const previousTurnDetailItemsRef = useRef<Array<TurnDetailItem<ChatMessage>>>([]);
   const groupedTurnDetailItems = useMemo(
-    () => buildTurnDetailItems(visibleMessages, { openTrailingDetails: streaming }),
-    [visibleMessages, streaming],
+    () => buildTurnDetailItems(visibleMessages, { openTrailingDetails: streaming || revealDetails, openDetails: revealDetails }),
+    [visibleMessages, revealDetails, streaming],
   );
   const turnDetailItems = useMemo(
     () => preserveTurnDetailGroupIds(previousTurnDetailItemsRef.current, groupedTurnDetailItems),

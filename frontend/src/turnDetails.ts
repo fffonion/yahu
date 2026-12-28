@@ -103,7 +103,7 @@ function turnDetailMetadata(message: MessageVisibilityInput): TurnDetailMetadata
 
 export function buildTurnDetailItems<T extends MessageVisibilityInput>(
   messages: T[],
-  options: { openTrailingDetails?: boolean } = {},
+  options: { openTrailingDetails?: boolean; openDetails?: boolean } = {},
 ): Array<TurnDetailItem<T>> {
   const items: Array<TurnDetailItem<T>> = [];
   let activeAnchorId = '';
@@ -317,6 +317,11 @@ export function buildTurnDetailItems<T extends MessageVisibilityInput>(
   });
 
   flushTrailingBuffer();
+  if (options.openDetails) {
+    for (const item of items) {
+      if (item.kind === 'detailGroup') item.defaultOpen = true;
+    }
+  }
   return items;
 }
 

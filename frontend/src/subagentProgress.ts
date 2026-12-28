@@ -268,6 +268,16 @@ export function isSubagentDetailNearBottom(metrics: Pick<HTMLElement, 'scrollTop
   return metrics.scrollHeight - metrics.scrollTop - metrics.clientHeight <= thresholdPx;
 }
 
+export function revealSubagentTranscriptScrollTop(
+  tree: { scrollTop: number; top: number; bottom: number },
+  target: { top: number; bottom: number },
+): number {
+  const visiblePadding = 24;
+  const alreadyVisible = target.top < tree.bottom - visiblePadding && target.bottom > tree.top + visiblePadding;
+  if (alreadyVisible) return tree.scrollTop;
+  return Math.max(0, tree.scrollTop + target.top - tree.top);
+}
+
 export function shouldForwardSubagentWheel(
   metrics: Pick<HTMLElement, 'scrollTop' | 'scrollHeight' | 'clientHeight'>,
   deltaY: number,

@@ -19,6 +19,7 @@ import {
   parseSubagentFinalStructuredContent,
   previewSubagent,
   requestSubagentInterrupt,
+  revealSubagentTranscriptScrollTop,
   shouldLoadHistoricalSubagentWindow,
   subagentDetailMessages,
   subagentElapsedSeconds,
@@ -446,6 +447,7 @@ export function SubagentProgressNode({ node, openNodeIds, onOpenChange, detailCa
   const [detailsError, setDetailsError] = useState(false);
   const [interruptPending, setInterruptPending] = useState(false);
   const [interruptError, setInterruptError] = useState(false);
+  const transcriptRef = useRef<HTMLDivElement>(null);
   const interrupt = async () => {
     setInterruptPending(true);
     setInterruptError(false);
@@ -496,6 +498,34 @@ export function SubagentProgressNode({ node, openNodeIds, onOpenChange, detailCa
     if (open && node.status === 'running' && detailMessages.length > 0) onDetailContentChange();
   }, [detailMessages, node.status, onDetailContentChange, open]);
 
+  useLayoutEffect(() => {
+    if (!open || node.status === 'running' || detailMessages.length === 0) return;
+    const transcript = transcriptRef.current;
+    if (!transcript) return;
+    let observer: ResizeObserver | null = null;
+    const reveal = () => {
+      const tree = transcript.closest('.subagent-progress-tree');
+      const target = transcript.querySelector('.turn-detail-body') || transcript.querySelector('.msg-row');
+      if (!(tree instanceof HTMLElement) || !(target instanceof HTMLElement)) return;
+      const treeRect = tree.getBoundingClientRect();
+      const next = revealSubagentTranscriptScrollTop(
+        { scrollTop: tree.scrollTop, top: treeRect.top, bottom: treeRect.bottom },
+        target.getBoundingClientRect(),
+      );
+      if (next !== tree.scrollTop) tree.scrollTop = next;
+      const revealed = target.getBoundingClientRect();
+      if (revealed.top < treeRect.bottom - 24 && revealed.bottom > treeRect.top + 24) observer?.disconnect();
+    };
+    reveal();
+    observer = new ResizeObserver(reveal);
+    observer.observe(transcript);
+    const timers = [50, 250].map((delay) => window.setTimeout(reveal, delay));
+    return () => {
+      observer?.disconnect();
+      timers.forEach((timer) => window.clearTimeout(timer));
+    };
+  }, [detailMessages, node.status, open]);
+
   return <div className={`subagent-progress-node subagent-list-item depth-${Math.min(depth, 3)}`}>
     <details open={open}>
       <summary className={completed ? 'completed' : undefined} onClick={(event) => { event.preventDefault(); const nextOpen = !open; onOpenChange(node.sessionId, nextOpen); if (nextOpen) onDetailOpen(node.status === 'running'); }}>
@@ -513,7 +543,7 @@ export function SubagentProgressNode({ node, openNodeIds, onOpenChange, detailCa
         <SubagentTodoList todos={node.todos} />
         {detailsLoading && <p className="subagent-progress-detail-state">{t('subagents.loadingDetails')}</p>}
         {detailsError && <p className="subagent-progress-detail-state error">{t('subagents.detailsUnavailable')}</p>}
-        {detailMessages.length > 0 && <div className="subagent-progress-messages"><ChatTranscript messages={detailMessages} showReasoning={showReasoning} showToolCalls={showToolCalls} compact={compact} assistantName={node.model} /></div>}
+        {detailMessages.length > 0 && <div className="subagent-progress-messages" ref={transcriptRef}><ChatTranscript messages={detailMessages} showReasoning={showReasoning} showToolCalls={showToolCalls} compact={compact} assistantName={node.model} revealDetails /></div>}
       </div>
     </details>
   </div>;

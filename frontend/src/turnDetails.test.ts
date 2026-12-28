@@ -116,6 +116,13 @@ describe('turn detail grouping', () => {
     expect(items[2]).toMatchObject({ kind: 'detailGroup', id: 'turn-details:u1', defaultOpen: true });
   });
 
+  test('opens every detail group when a subagent transcript must be readable immediately', () => {
+    const items = buildTurnDetailItems([user, prelude, tool, final], { openDetails: true });
+    const groups = items.filter((item) => item.kind === 'detailGroup');
+    expect(groups.length).toBeGreaterThan(0);
+    expect(groups.every((item) => item.kind === 'detailGroup' && item.defaultOpen)).toBe(true);
+  });
+
   test('keeps unfinished history details collapsed when no stream is active', () => {
     const items = buildTurnDetailItems([user, prelude, tool]);
     expect(items.map((item) => item.kind)).toEqual(['message', 'message', 'detailGroup']);

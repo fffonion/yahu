@@ -157,7 +157,7 @@ describe('turn detail fold UI', () => {
     const source = app();
     expect(source).toContain('streaming?: boolean;');
     expect(source).toContain('streaming = false,');
-    expect(source).toContain('buildTurnDetailItems(visibleMessages, { openTrailingDetails: streaming })');
+    expect(source).toContain('buildTurnDetailItems(visibleMessages, { openTrailingDetails: streaming || revealDetails, openDetails: revealDetails })');
     expect(source).toContain('streaming={props.streaming}');
   });
 
