@@ -538,6 +538,8 @@ describe('provider usage view', () => {
     ]).map((win) => win.window)).toEqual(['b 周额度', 'a 月额度']);
     const source = app();
     expect(source).toContain('className="provider-usage-mobile-row"');
+    expect(source).toContain('{index === 0 ? <button type="button" className="provider-usage-mobile-menu"');
+    expect(source).toContain('<span className="provider-usage-mobile-menu" aria-hidden="true" />');
     expect(source).toContain('providerUsageDisplayWindows(');
     expect(source).toContain('providerQuotaShortLabel(');
     expect(source).toContain('className="provider-usage-card-head"');

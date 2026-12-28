@@ -3507,7 +3507,7 @@ function ProviderUsageMobileRow({ provider, title, section, onMenu }: { provider
     const amount = !win ? '' : remaining !== null ? remaining : integerPercentText(win.used);
     const label = win ? providerQuotaShortLabel(win.window) : '';
     return <div className={`provider-usage-mobile-bar${win ? ' is-quota' : ''}`} key={`${win?.window || provider}-${index}`}>
-      <button type="button" className="provider-usage-mobile-menu" onClick={onMenu} aria-label={`${title} ${t('usage.providerMenu')}`}><span className={`provider-usage-brand-icon brand-${provider}`} aria-hidden="true"><img src={providerBrandFavicon(provider)} alt="" loading="lazy" referrerPolicy="no-referrer" /></span></button>
+      {index === 0 ? <button type="button" className="provider-usage-mobile-menu" onClick={onMenu} aria-label={`${title} ${t('usage.providerMenu')}`}><span className={`provider-usage-brand-icon brand-${provider}`} aria-hidden="true"><img src={providerBrandFavicon(provider)} alt="" loading="lazy" referrerPolicy="no-referrer" /></span></button> : <span className="provider-usage-mobile-menu" aria-hidden="true" />}
       {win && <span className="provider-usage-mobile-label">{label}</span>}
       {progress !== null && <div className={`provider-usage-progress ${usagePercentTone(progress)}`} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} aria-valuetext={amount}><span style={{ width: `${progress}%` }} /></div>}
       {amount ? <span className="provider-usage-mobile-value">{amount}</span> : null}
