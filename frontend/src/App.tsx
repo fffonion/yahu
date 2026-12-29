@@ -36,7 +36,7 @@ import { nextImageAfterRemoval, nextImageForPreload } from './imageBrowserNaviga
 import { isMarkdownPath, markdownText, chatMediaImagesFromMarkdown, chatMediaHtmlsFromMarkdown, type ChatMarkdownImage, type ChatMarkdownHtml } from './markdown';
 
 import { initLang, setLang as setI18nLang, getLang, t, tf, type Lang } from './i18n';
-import { opencodeVisibleQuotaWindows, orderWorkbuddyQuotaWindows, workbuddyNumber, workbuddyRemainingCredits, providerUsesMultiAccountLayout, minimaxDailyTokens, minimaxUsageRows, formatProviderCredits, orderProviderUsageAccountGroups, orderNewApiUsageRows, providerUsageAccountHasActiveQuotaWall, providerUsagePercent, providerUsageDisplayWindows, providerQuotaShortLabel, providerUsageMobileBalanceOnly, providerUsageMobileBalanceLabel, providerVyceCalls, providerCodexMobileResetSubtitle, providerCodexResetSubtitle, type ProviderUsagePayload, type ProviderUsageSection, type ProviderUsageWindow } from './providerUsage';
+import { opencodeVisibleQuotaWindows, orderWorkbuddyQuotaWindows, workbuddyNumber, workbuddyRemainingCredits, providerUsesMultiAccountLayout, minimaxDailyTokens, minimaxUsageRows, formatProviderCredits, orderProviderUsageAccountGroups, orderNewApiUsageRows, providerUsageAccountHasActiveQuotaWall, providerUsagePercent, providerUsageDisplayWindows, providerQuotaResetLabel, providerUsageMobileBalanceOnly, providerUsageMobileBalanceLabel, providerVyceCalls, providerCodexMobileResetSubtitle, providerCodexResetSubtitle, type ProviderUsagePayload, type ProviderUsageSection, type ProviderUsageWindow } from './providerUsage';
 import { migrateChatViewState } from './chatViewState';
 import { preferNewerSessionModel } from './sessionModelReconcile';
 import { canonicalizePinnedIds, filterPinnedCanonicalAliases, preferServerRootTitle, replacePinnedSessionId, reorderPinnedIds, splitSidebarSessions } from './sessionListFilter';
@@ -3505,7 +3505,7 @@ function ProviderUsageMobileRow({ provider, title, section, onMenu }: { provider
     const progress = percent === null ? null : Math.min(100, Math.max(0, percent));
     const remaining = provider === 'workbuddy' && win ? workbuddyRemainingCredits(win.used) : null;
     const amount = !win ? '' : remaining !== null ? remaining : integerPercentText(win.used);
-    const label = win ? providerQuotaShortLabel(win.window) : '';
+    const label = win ? providerQuotaResetLabel(win.reset_at, Date.now() / 1000) : '';
     return <div className={`provider-usage-mobile-bar${win ? ' is-quota' : ''}`} key={`${win?.window || provider}-${index}`}>
       {index === 0 ? <button type="button" className="provider-usage-mobile-menu" onClick={onMenu} aria-label={`${title} ${t('usage.providerMenu')}`}><span className={`provider-usage-brand-icon brand-${provider}`} aria-hidden="true"><img src={providerBrandFavicon(provider)} alt="" loading="lazy" referrerPolicy="no-referrer" /></span></button> : <span className="provider-usage-mobile-menu" aria-hidden="true" />}
       {win && <span className="provider-usage-mobile-label">{label}</span>}

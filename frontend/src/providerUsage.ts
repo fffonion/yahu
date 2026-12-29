@@ -221,6 +221,16 @@ export function providerQuotaShortLabel(window: string): string {
   return '';
 }
 
+export function providerQuotaResetLabel(resetAt: number | null | undefined, nowSeconds: number): string {
+  if (typeof resetAt !== 'number' || !Number.isFinite(resetAt)) return '';
+  const seconds = Math.max(0, resetAt - nowSeconds);
+  const minutes = Math.ceil(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.ceil(seconds / 3600);
+  if (hours < 24) return `${hours}h`;
+  return `${Math.ceil(seconds / 86400)}d`;
+}
+
 function providerAccountWindowParts(window: string, provider?: string): [string, string] | null {
   const match = window.match(/^(.*) (5h额度|周额度|月额度)$/);
   if (match) return [match[1], match[2]];

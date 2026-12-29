@@ -522,6 +522,13 @@ describe('provider usage view', () => {
     expect(providerUsageModule.providerQuotaShortLabel('mayo 周额度')).toBe('1w');
     expect(providerUsageModule.providerQuotaShortLabel('通用积分池 月额度')).toBe('1mo');
     expect(providerUsageModule.providerQuotaShortLabel('Buddy AI个人国内运营裂变包')).toBe('');
+    const now = 1_700_000_000;
+    expect(providerUsageModule.providerQuotaResetLabel(now + 12 * 60, now)).toBe('12m');
+    expect(providerUsageModule.providerQuotaResetLabel(now + 2 * 3600, now)).toBe('2h');
+    expect(providerUsageModule.providerQuotaResetLabel(now + 15 * 86400, now)).toBe('15d');
+    expect(providerUsageModule.providerQuotaResetLabel(now + 90 * 60, now)).toBe('2h');
+    expect(providerUsageModule.providerQuotaResetLabel(now + 24 * 3600, now)).toBe('1d');
+    expect(providerUsageModule.providerQuotaResetLabel(null, now)).toBe('');
     const windows = [
       { window: '5h额度', used: '91%' },
       { window: '周额度', used: '20%' },
@@ -541,7 +548,7 @@ describe('provider usage view', () => {
     expect(source).toContain('{index === 0 ? <button type="button" className="provider-usage-mobile-menu"');
     expect(source).toContain('<span className="provider-usage-mobile-menu" aria-hidden="true" />');
     expect(source).toContain('providerUsageDisplayWindows(');
-    expect(source).toContain('providerQuotaShortLabel(');
+    expect(source).toContain('providerQuotaResetLabel(');
     expect(source).toContain('className="provider-usage-card-head"');
     expect(source).toContain('usagePercentTone(progress)');
     const styles = css();
