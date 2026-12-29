@@ -28,7 +28,12 @@ mod opendesign_tests {
         .unwrap();
         let meta = opendesign_meta(temp.path());
         assert!(meta.configured && meta.query_ready);
-        assert_eq!(provider_icon_url("opendesign"), Some("https://www.google.com/s2/favicons?domain=open-design.ai&sz=64".into()));
+        assert!(provider_icon_url("opendesign").is_none());
+        let (body, content_type) = provider_icon_embedded_asset("opendesign").expect("embedded icon");
+        assert_eq!(content_type, "image/svg+xml");
+        let svg = std::str::from_utf8(body).unwrap();
+        assert!(svg.contains("<circle"));
+        assert!(!svg.contains("15.5879 63.665"));
     }
 
     fn coding_plan() -> Value {

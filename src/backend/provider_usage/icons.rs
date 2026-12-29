@@ -5,6 +5,9 @@ const NEWAPI_LOGO_BYTES: &[u8] = include_bytes!("../assets/newapi-logo.png");
 /// WorkBuddy ships a crisp local SVG: the favicon service only offers a 40x40
 /// JPEG with a white matte, which reads as a white box on the dark card.
 const WORKBUDDY_ICON_BYTES: &[u8] = include_bytes!("../assets/workbuddy.svg");
+/// OpenDesign's favicon service composites the mark onto white, so the
+/// square notch in the ring reads as a white corner on a dark card.
+const OPENDESIGN_ICON_BYTES: &[u8] = include_bytes!("../assets/opendesign.svg");
 const PROVIDER_ICON_CACHE_TTL: Duration = Duration::from_secs(24 * 60 * 60);
 const MAX_PROVIDER_ICON_BODY: usize = 4 * 1024 * 1024;
 
@@ -26,6 +29,9 @@ fn provider_icon_embedded_asset(provider: &str) -> Option<(&'static [u8], &'stat
     if provider == "workbuddy" {
         return Some((WORKBUDDY_ICON_BYTES, "image/svg+xml"));
     }
+    if provider == "opendesign" {
+        return Some((OPENDESIGN_ICON_BYTES, "image/svg+xml"));
+    }
     None
 }
 
@@ -46,7 +52,6 @@ fn provider_icon_url(provider: &str) -> Option<String> {
         ("stepfun", "stepfun.com"),
         ("kimi", "kimi.com"),
         ("opencode", "opencode.ai"),
-        ("opendesign", "open-design.ai"),
         ("commandcode", "commandcode.ai"),
         ("codex", "openai.com"),
         ("grok", "grok.com"),

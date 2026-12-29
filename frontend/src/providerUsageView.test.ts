@@ -382,6 +382,7 @@ describe('provider usage view', () => {
 
   test('Grok refreshes the cached icon when switching to its current brand', () => {
     expect(app()).toContain("if (provider === 'grok') return '/provider-icons/grok?v=2';");
+    expect(app()).toContain("if (provider === 'opendesign') return '/provider-icons/opendesign?v=2';");
   });
 
   test('AgentRouter uses the compact today-and-balance subtitle path', () => {
