@@ -879,6 +879,7 @@ select,input,textarea,.rail-btn,.new-chat-btn,.session-item,.files-chip,.icon-bt
 .provider-usage-main.is-list .provider-usage-mobile-bar .provider-usage-mobile-value{text-align:right}
 .provider-usage-main.is-list .provider-usage-mobile-bar .provider-usage-progress{height:6px;margin:0}
 .provider-usage-main.is-list .provider-usage-provider-card[data-mobile-kind="balance"]{display:none!important}
+.provider-usage-main.is-list .provider-usage-provider-card.is-disabled[data-mobile-kind="quota"]{display:none!important}
 .provider-usage-main.is-list .provider-usage-mobile-balances{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px;width:100%;max-width:1320px;margin:2px auto 0}
 .provider-usage-main.is-list .provider-usage-mobile-balance{display:flex;align-items:center;gap:6px;min-width:0;min-height:28px}
 .provider-usage-main.is-list .provider-usage-mobile-balance .provider-usage-mobile-value{min-width:0;width:auto;overflow:hidden;text-overflow:ellipsis;text-align:left;font-family:var(--mono)}

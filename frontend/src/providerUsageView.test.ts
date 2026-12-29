@@ -573,6 +573,7 @@ describe('provider usage view', () => {
     const styles = css();
     expect(styles).toContain('.provider-usage-mobile-balances{display:none}');
     expect(styles).toContain('.provider-usage-main.is-list .provider-usage-provider-card[data-mobile-kind="balance"]{display:none!important}');
+    expect(styles).toContain('.provider-usage-main.is-list .provider-usage-provider-card.is-disabled[data-mobile-kind="quota"]{display:none!important}');
     expect(styles).toContain('.provider-usage-main.is-list .provider-usage-mobile-balances{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))');
     expect(source).toContain('providerUsageMobileBalanceOnly(provider.provider) && props.enabled[provider.provider]');
     expect(source).toContain('className={`icon-btn provider-usage-view-toggle${listView ? \' is-active\' : \'\'}`}');
