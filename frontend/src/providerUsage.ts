@@ -231,6 +231,21 @@ export function providerQuotaResetLabel(resetAt: number | null | undefined, nowS
   return `${Math.ceil(seconds / 86400)}d`;
 }
 
+function providerQuotaPeriodSeconds(window: string): number | null {
+  if (/(?:^| )5h额度$/.test(window)) return 5 * 3600;
+  if (/(?:^| )周额度$/.test(window)) return 7 * 86400;
+  if (/(?:^| )月额度$/.test(window)) return 30 * 86400;
+  return null;
+}
+
+export function providerQuotaPacePercent(window: string, resetAt: number | null | undefined, nowSeconds: number): number | null {
+  const period = providerQuotaPeriodSeconds(window);
+  if (period === null || typeof resetAt !== 'number' || !Number.isFinite(resetAt) || !Number.isFinite(nowSeconds)) return null;
+  const remaining = resetAt - nowSeconds;
+  if (remaining <= 0 || remaining > period) return null;
+  return (period - remaining) / period * 100;
+}
+
 function providerAccountWindowParts(window: string, provider?: string): [string, string] | null {
   const match = window.match(/^(.*) (5h额度|周额度|月额度)$/);
   if (match) return [match[1], match[2]];

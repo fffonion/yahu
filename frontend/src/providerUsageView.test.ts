@@ -530,6 +530,14 @@ describe('provider usage view', () => {
     expect(providerUsageModule.providerQuotaResetLabel(now + 90 * 60, now)).toBe('2h');
     expect(providerUsageModule.providerQuotaResetLabel(now + 24 * 3600, now)).toBe('1d');
     expect(providerUsageModule.providerQuotaResetLabel(null, now)).toBe('');
+    expect(providerUsageModule.providerQuotaPacePercent('acct 5h额度', now + 2 * 3600, now)).toBe(60);
+    expect(providerUsageModule.providerQuotaPacePercent('周额度', now + 86400, now)).toBeCloseTo(600 / 7, 5);
+    expect(providerUsageModule.providerQuotaPacePercent('通用积分池 月额度', now + 15 * 86400, now)).toBe(50);
+    expect(providerUsageModule.providerQuotaPacePercent('5h额度', now + 5 * 3600, now)).toBe(0);
+    expect(providerUsageModule.providerQuotaPacePercent('Buddy AI个人国内运营裂变包', now + 3600, now)).toBeNull();
+    expect(providerUsageModule.providerQuotaPacePercent('5h额度', null, now)).toBeNull();
+    expect(providerUsageModule.providerQuotaPacePercent('周额度', now - 1, now)).toBeNull();
+    expect(providerUsageModule.providerQuotaPacePercent('月额度', now + 31 * 86400, now)).toBeNull();
     const windows = [
       { window: '5h额度', used: '91%' },
       { window: '周额度', used: '20%' },
@@ -550,6 +558,9 @@ describe('provider usage view', () => {
     expect(source).toContain('<span className="provider-usage-mobile-menu" aria-hidden="true" />');
     expect(source).toContain('providerUsageDisplayWindows(');
     expect(source).toContain('providerQuotaResetLabel(');
+    expect(source).toContain('providerQuotaPacePercent(');
+    expect(source).toContain('<i className="provider-usage-pace" style={{ left: `${pace}%` }} aria-hidden="true" />');
+    expect(source).not.toContain('provider-usage-pace-label');
     expect(source).toContain('className="provider-usage-card-head"');
     expect(source).toContain('usagePercentTone(progress)');
     const styles = css();
@@ -557,6 +568,7 @@ describe('provider usage view', () => {
     expect(styles).toContain('.provider-usage-main.is-list .provider-usage-mobile-row{display:flex');
     expect(styles).toContain('.provider-usage-main.is-list .provider-usage-provider-card>.provider-usage-card-head');
     expect(styles).toContain('.provider-usage-main.is-list .provider-usage-mobile-bar.is-quota{grid-template-columns:22px 3ch minmax(0,1fr) 3ch}');
+    expect(styles).toContain('.provider-usage-main.is-list .provider-usage-pace{');
     expect(styles).not.toMatch(/@media \(max-width:760px\)\{\s*\.provider-usage-mobile-row\{display:flex/);
   });
 

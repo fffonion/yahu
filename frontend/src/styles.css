@@ -877,7 +877,8 @@ select,input,textarea,.rail-btn,.new-chat-btn,.session-item,.files-chip,.icon-bt
 .provider-usage-main.is-list .provider-usage-mobile-label,.provider-usage-main.is-list .provider-usage-mobile-bar .provider-usage-mobile-value{width:3ch;overflow:visible;font-family:var(--mono);font-variant-numeric:tabular-nums}
 .provider-usage-main.is-list .provider-usage-mobile-label{text-align:left}
 .provider-usage-main.is-list .provider-usage-mobile-bar .provider-usage-mobile-value{text-align:right}
-.provider-usage-main.is-list .provider-usage-mobile-bar .provider-usage-progress{height:6px;margin:0}
+.provider-usage-main.is-list .provider-usage-mobile-bar .provider-usage-progress{position:relative;height:6px;margin:0}
+.provider-usage-main.is-list .provider-usage-pace{position:absolute;top:0;bottom:0;width:2px;margin-left:-1px;background:#fff;box-shadow:0 0 0 1px rgba(0,0,0,.55);pointer-events:none;z-index:1}
 .provider-usage-main.is-list .provider-usage-provider-card[data-mobile-kind="balance"]{display:none!important}
 .provider-usage-main.is-list .provider-usage-provider-card.is-disabled[data-mobile-kind="quota"]{display:none!important}
 .provider-usage-main.is-list .provider-usage-mobile-balances{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px 10px;width:100%;max-width:1320px;margin:2px auto 0}
