@@ -568,7 +568,8 @@ describe('provider usage view', () => {
     expect(styles).toContain('.provider-usage-main.is-list .provider-usage-mobile-row{display:flex');
     expect(styles).toContain('.provider-usage-main.is-list .provider-usage-provider-card>.provider-usage-card-head');
     expect(styles).toContain('.provider-usage-main.is-list .provider-usage-mobile-bar.is-quota{grid-template-columns:22px 3ch minmax(0,1fr) 3ch}');
-    expect(styles).toContain('.provider-usage-main.is-list .provider-usage-pace{');
+    expect(styles).toContain('.provider-usage-main.is-list .provider-usage-pace{position:absolute;top:0;bottom:0;width:1px;margin-left:-.5px;background:#fff;opacity:.8;pointer-events:none;z-index:1}');
+    expect(styles).toContain(':root[data-theme="hermes-light"] .provider-usage-pace,:root[data-theme="vscode-light-plus"] .provider-usage-pace,:root[data-theme="catppuccin-latte"] .provider-usage-pace,:root[data-theme="codex-light"] .provider-usage-pace,:root[data-theme="claude-code-light"] .provider-usage-pace{background:#6a6a6a}');
     expect(styles).not.toMatch(/@media \(max-width:760px\)\{\s*\.provider-usage-mobile-row\{display:flex/);
   });
 
