@@ -221,6 +221,11 @@ mod provider_daily_quota_tests {
         assert_eq!(snapshot.weekly_counter.0, at + 4500);
         assert!((snapshot.weekly_counter.1 - 12.4875).abs() < 1e-9);
 
+        payload["command"]["data"]["groups"][1]["buckets"][0]["remaining_fraction"] = serde_json::json!(1.0035566);
+        let snapshot = antigravity_quota_snapshot(&serde_json::to_vec(&payload).unwrap(), at).unwrap();
+        assert_eq!(snapshot.windows[1].used.as_deref(), Some("0.0%"));
+        assert_eq!(snapshot.weekly_counter.1, 0.0);
+
         payload["command"]["data"]["groups"][1]["buckets"][0]["remaining_fraction"] = serde_json::json!(1.2);
         assert!(antigravity_quota_snapshot(&serde_json::to_vec(&payload).unwrap(), at).is_err());
     }

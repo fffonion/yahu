@@ -110,9 +110,11 @@ fn antigravity_quota_snapshot(
         if matches.next().is_some() || bucket["window"].as_str() != Some(period) {
             return Err("agy /usage 的 Gemini 额度窗口无效");
         }
+        // agy reports a hair over 1.0 for an unused window. 1.2 stays invalid.
         let fraction = bucket["remaining_fraction"]
             .as_f64()
-            .filter(|f| (0.0..=1.0).contains(f))
+            .filter(|f| f.is_finite() && (0.0..=1.01).contains(f))
+            .map(|f| f.min(1.0))
             .ok_or("agy /usage 的 Gemini 剩余额度无效")?;
         let reset_at = bucket["reset_time"]
             .as_str()
